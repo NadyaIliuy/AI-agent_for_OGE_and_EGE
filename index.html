@@ -6,9 +6,9 @@
     <title>Тренажёр ОГЭ — Hello, PyScript!</title>
 
     <!-- Стили PyScript 2024.11.1 -->
-    <link rel="stylesheet" href="https://pyscript.net/releases/2024.11.1/core.css" />
+    <link rel="stylesheet" href="./vendor/pyscript/core.css" />
     <!-- Движок PyScript 2024.11.1 (запускает Python прямо в браузере) -->
-    <script type="module" src="https://pyscript.net/releases/2024.11.1/core.js"></script>
+    <script type="module" src="./vendor/pyscript/core.js"></script>
 
     <!-- Наши собственные стили оформления -->
     <link rel="stylesheet" href="./style.css" />
@@ -17,11 +17,10 @@
     
 <!-- СЛАЙД I: Стартовый экран -->
     <section id="slide-1" class="screen card">
-        <h1>Тренажёр для ОГЭ и ЕГЭ</h1>
+        <h1>Тренажёр для подготовки к ОГЭ и ЕГЭ</h1>
         <p>Добро пожаловать!</p>
         <button id="btn-start">Начать</button>
         <p id="py-status">Загружаем Python...</p>
-    </section>
     </section>
 
     <!-- СЛАЙД II/1: Выбор экзамена (пока спрятан классом hidden!) -->
@@ -31,7 +30,7 @@
         <button id="btn-new-ege">Новый вариант ЕГЭ</button>
         <button id="btn-solved-oge">Прорешенные варианты ОГЭ</button>
         <button id="btn-solved-ege">Прорешенные варианты ЕГЭ</button>
-        <button id="btn-back-to-1">← Назад</button>
+        <button id="btn-back-to-1">← Назад на предыдущий слайд</button>
     </section>   
 
     <!-- СЛАЙД III: Выбор дисциплины (11 предметов по макету) -->
@@ -51,7 +50,49 @@
     <button class="btn-subject" data-subject="chemistry">Химия</button>
     </div>
     <p id="subject-notice" class="hidden"></p>
-    <button id="btn-back-to-2">← Назад</button>
+    <button id="btn-back-to-2">← Назад на предыдущий слайд</button>
+    </section>
+
+    <!-- СЛАЙД IV: Решение задачи -->
+    <section id="slide-4" class="screen card hidden">
+        <div class="task-nav">
+            <div id="timer-wrapper">
+                <span id="timer-display">03:55:00</span>
+            </div>
+            <div class="task-nav-center">
+                <button id="btn-prev-task">&lt;</button>
+                <span id="task-counter">1 / 1</span>
+                <button id="btn-next-task">&gt;</button>
+            </div>
+        </div>
+
+        <h2 id="task-title">Задание ?</h2>
+        <p id="task-topic">Тема: ?</p>
+        <p id="task-statement">Здесь будет условие задачи</p>
+
+        <div class="answer-row">
+            <label for="answer-input">Ответ:</label>
+            <input type="text" id="answer-input" placeholder="Введите ответ" />
+            <button id="btn-save-answer">Сохранить ответ</button>
+        </div>
+        <p id="save-result" class="result-message"></p>
+
+        <button id="btn-back-to-3">← Назад на предыдущий слайд</button>
+        <button id="btn-finish-training">Закончить тренировку</button>
+    </section>
+
+    <!-- СЛАЙД V: Результаты тренировки -->
+    <section id="slide-5" class="screen card hidden">
+        <h2>Результаты тренировки</h2>
+        <p id="result-score" class="result-score">Верно: 0 из 0</p>
+        <p id="result-grade" class="result-grade"></p>
+
+        <div id="result-details" class="result-details"></div>
+
+        <div class="result-actions">
+            <button id="btn-retry">Пройти ещё раз</button>
+            <button id="btn-result-subjects">← К выбору предмета</button>
+        </div>
     </section>
 
     <script type="py" src="./main.py" config="./pyscript.toml"></script>
