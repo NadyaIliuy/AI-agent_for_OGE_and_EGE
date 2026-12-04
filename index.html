@@ -6,9 +6,9 @@
     <title>Тренажёр ОГЭ — Hello, PyScript!</title>
 
     <!-- Стили PyScript 2024.11.1 -->
-    <link rel="stylesheet" href="./vendor/pyscript/core.css" />
+    <link rel="stylesheet" href="https://pyscript.net/releases/2024.11.1/core.css" />
     <!-- Движок PyScript 2024.11.1 (запускает Python прямо в браузере) -->
-    <script type="module" src="./vendor/pyscript/core.js"></script>
+    <script type="module" src="https://pyscript.net/releases/2024.11.1/core.js"></script>
 
     <!-- Наши собственные стили оформления -->
     <link rel="stylesheet" href="./style.css" />
@@ -84,15 +84,29 @@
     <!-- СЛАЙД V: Результаты тренировки -->
     <section id="slide-5" class="screen card hidden">
         <h2>Результаты тренировки</h2>
-        <p id="result-score" class="result-score">Верно: 0 из 0</p>
-        <p id="result-grade" class="result-grade"></p>
 
-        <div id="result-details" class="result-details"></div>
+        <div class="result-summary">
+            <div class="summary-box">
+                <div class="summary-label">Итог</div>
+                <div id="result-percent" class="summary-big">0%</div>
+                <div id="result-grade" class="result-grade"></div>
+            </div>
+
+            <div class="summary-box">
+                <div class="summary-label">Статистика</div>
+                <p id="stat-answered" class="stat-line">Решено: 0 из 0</p>
+                <p id="stat-correct" class="stat-line stat-ok">Верно: 0</p>
+                <p id="stat-wrong" class="stat-line stat-err">Ошибок: 0</p>
+            </div>
+        </div>
 
         <div class="result-actions">
             <button id="btn-retry">Пройти ещё раз</button>
             <button id="btn-result-subjects">← К выбору предмета</button>
         </div>
+
+        <div id="result-details" class="result-details"></div>
+
     </section>
 
     <script type="py" src="./main.py" config="./pyscript.toml"></script>

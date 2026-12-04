@@ -237,6 +237,16 @@ def unlock_answers():
 def normalize_answer(text):
     return text.strip().lower().replace(".", ",")
 
+def get_grade_text(percent):
+    if percent >= 85:
+        return "Отлично! Оценка 5"
+    elif percent >= 65:
+        return "Хорошо! Оценка 4"
+    elif percent >= 50:
+        return "Неплохо! Оценка 3"
+    else:
+        return "Нужно потренироваться. Оценка 2"
+    
 def finish_training(event=None):
     global timer_interval
     if timer_interval:
@@ -249,6 +259,7 @@ def finish_training(event=None):
     tasks = state["variant"]["tasks"]
     total = len(tasks)
     correct_count = 0
+    answered_count = 0
 
     details = document.querySelector("#result-details")
     details.innerHTML = ""  
@@ -261,6 +272,9 @@ def finish_training(event=None):
 
         if is_correct:
             correct_count += 1
+
+        if user_ans: 
+            answered_count += 1
     
         item = document.createElement("div")
         item.classList.add("result-item")
@@ -280,14 +294,25 @@ def finish_training(event=None):
 
         if not is_correct:
             expl = document.createElement("div")
+            expl.classList.add("result-explanation")
+            expl.innerText = f"Пояснение: {task['explanation']}"
             item.appendChild(expl)
 
         details.appendChild(item)
 
+    wrong_count = total - correct_count
     percent = round(correct_count / total * 100)
-    document.querySelector("#result-score").innerText = (
-        f"Верно: {correct_count} из {total} ({percent}%)"
-    )
+
+    document.querySelector("#result-percent").innerText = f"{percent}%"
+    document.querySelector("#result-grade").innerText = get_grade_text(percent)
+    document.querySelector("#stat-answered").innerText = f"Решено: {answered_count} из {total}"
+    document.querySelector("#stat-correct").innerText = f"Верно: {correct_count}"
+    document.querySelector("#stat-wrong").innerText = f"Ошибок: {wrong_count}"
+
+ #   percent = round(correct_count / total * 100)
+ #   document.querySelector("#result-score").innerText = (
+ #       f"Верно: {correct_count} из {total} ({percent}%)"
+ #   )
 
     show_screen("slide-5")
 
