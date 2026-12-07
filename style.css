@@ -296,6 +296,17 @@ button:disabled {
     color: #b91c1c;
 }
 
+#btn-saved-mistakes,
+#btn-retry-mistakes {
+    background-color: #d97706;
+    color: #ffffff;
+}
+
+#btn-saved-mistakes:hover,
+#btn-retry-mistakes:hover {
+    background-color: #b45309;
+}
+
 .hidden {
     display: none;
 }

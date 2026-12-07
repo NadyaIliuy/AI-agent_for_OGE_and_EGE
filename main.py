@@ -1,7 +1,7 @@
 import json
 from pyscript import document
 from pyscript.ffi import create_proxy
-from js import alert, setInterval, clearInterval    
+from js import alert, setInterval, clearInterval, localStorage
 
 
 ACTIVE_SUBJECTS = {
@@ -152,6 +152,34 @@ state = {
     "answers": {},   
 }
 
+MISTAKES_STORAGE_KEY = "oge_saved_mistakes"
+
+def load_mistakes():
+    raw = localStorage.getItem(MISTAKES_STORAGE_KEY)
+    if not raw:
+        return {}
+    try:
+        return json.loads(raw)
+    except Exception:
+        return {}
+
+def save_mistakes(mistakes):
+    localStorage.setItem(MISTAKES_STORAGE_KEY, json.dumps(mistakes, ensure_ascii=False))
+
+def update_mistakes_buttons():
+    count = len(load_mistakes())
+    btn_slide3 = document.querySelector("#btn-saved-mistakes")
+    btn_slide5 = document.querySelector("#btn-retry-mistakes")
+
+    if count > 0:
+        btn_slide3.innerText = f"🔁 Работа над ошибками ({count})"
+        btn_slide3.classList.remove("hidden")
+        btn_slide5.innerText = f"🔁 Работа над ошибками ({count})"
+        btn_slide5.classList.remove("hidden")
+    else:
+        btn_slide3.classList.add("hidden")
+        btn_slide5.classList.add("hidden")
+
 def render_task(task):
     document.querySelector("#task-title").innerText = f"Задание {task['number']}"
     document.querySelector("#task-topic").innerText = f"Тема: {task['topic']}"
@@ -260,6 +288,7 @@ def finish_training(event=None):
     total = len(tasks)
     correct_count = 0
     answered_count = 0
+    mistakes = load_mistakes()
 
     details = document.querySelector("#result-details")
     details.innerHTML = ""  
@@ -272,6 +301,16 @@ def finish_training(event=None):
 
         if is_correct:
             correct_count += 1
+
+        m_key = task.get("_orig_key") or f"{state['subject']}:{task['id']}"
+        if is_correct:
+            mistakes.pop(m_key, None)
+        else:
+            clean_task = {k: v for k, v in task.items() if k != "_orig_key"}
+            mistakes[m_key] = {
+            "subject": task.get("_orig_subject", state["subject"]),
+            "task": clean_task,
+            }
 
         if user_ans: 
             answered_count += 1
@@ -300,6 +339,9 @@ def finish_training(event=None):
 
         details.appendChild(item)
 
+    save_mistakes(mistakes)
+    update_mistakes_buttons()
+
     wrong_count = total - correct_count
     percent = round(correct_count / total * 100)
 
@@ -308,11 +350,6 @@ def finish_training(event=None):
     document.querySelector("#stat-answered").innerText = f"Решено: {answered_count} из {total}"
     document.querySelector("#stat-correct").innerText = f"Верно: {correct_count}"
     document.querySelector("#stat-wrong").innerText = f"Ошибок: {wrong_count}"
-
- #   percent = round(correct_count / total * 100)
- #   document.querySelector("#result-score").innerText = (
- #       f"Верно: {correct_count} из {total} ({percent}%)"
- #   )
 
     show_screen("slide-5")
 
@@ -323,8 +360,50 @@ p_back3_1 = create_proxy(reset_training)
 document.querySelector("#btn-result-subjects").addEventListener("click", p_back3_1)
 
 def retry_variant(event=None):
+    if state["subject"] == "mistakes":
+        start_mistakes_training()
+        return
+    if not state["exam"] or not state["subject"]:
+        return
     state["answers"] = {}
     start_variant(state["exam"], state["subject"])
 
 p_back4 = create_proxy(retry_variant)
 document.querySelector("#btn-retry").addEventListener("click", p_back4)
+
+def start_mistakes_training(event=None):
+    global current_time_seconds
+    mistakes = load_mistakes()
+    if not mistakes:
+        alert("Сохранённых ошибок нет — все задания решены верно!")
+        return
+
+    mistake_tasks = []
+    for idx, (m_key, entry) in enumerate(mistakes.items(), start=1):
+        task_copy = dict(entry["task"])
+        task_copy["number"] = idx
+        task_copy["_orig_key"] = m_key
+        task_copy["_orig_subject"] = entry["subject"]
+        mistake_tasks.append(task_copy)
+
+    state["exam"] = "oge"
+    state["subject"] = "mistakes"
+    state["variant"] = {
+        "variant_id": "mistakes-mode",
+        "title": "Работа над ошибками",
+        "tasks": mistake_tasks,
+    }
+    state["current_index"] = 0
+    state["answers"] = {}
+
+    unlock_answers()
+    current_time_seconds = TOTAL_TIME_SECONDS
+    show_screen("slide-4")
+    start_timer()
+    go_to_task(0)
+
+p_mistakes = create_proxy(start_mistakes_training)
+document.querySelector("#btn-saved-mistakes").addEventListener("click", p_mistakes)
+document.querySelector("#btn-retry-mistakes").addEventListener("click", p_mistakes)
+
+update_mistakes_buttons()
