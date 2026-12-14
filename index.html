@@ -50,8 +50,8 @@
     <button class="btn-subject" data-subject="chemistry">Химия</button>
     </div>
     <p id="subject-notice" class="hidden"></p>
+    <button id="btn-saved-mistakes" class="hidden">🔁 Вариант из ошибок (0)</button>
     <button id="btn-back-to-2">← Назад на предыдущий слайд</button>
-    <button id="btn-saved-mistakes" class="hidden">🔁 Работа над ошибками (0)</button>
     </section>
 
     <!-- СЛАЙД IV: Решение задачи -->
@@ -84,17 +84,17 @@
 
     <!-- СЛАЙД V: Результаты тренировки -->
     <section id="slide-5" class="screen card hidden">
-        <h2>Результаты тренировки</h2>
+        <h2>Результаты тренировки:</h2>
 
         <div class="result-summary">
             <div class="summary-box">
-                <div class="summary-label">Итог</div>
+                <div class="summary-label">Итог:</div>
                 <div id="result-percent" class="summary-big">0%</div>
                 <div id="result-grade" class="result-grade"></div>
             </div>
 
             <div class="summary-box">
-                <div class="summary-label">Статистика</div>
+                <div class="summary-label">Статистика:</div>
                 <p id="stat-answered" class="stat-line">Решено: 0 из 0</p>
                 <p id="stat-correct" class="stat-line stat-ok">Верно: 0</p>
                 <p id="stat-wrong" class="stat-line stat-err">Ошибок: 0</p>
@@ -102,14 +102,47 @@
         </div>
 
         <div class="result-actions">
+            <button id="btn-retry-mistakes" class="hidden">🔁 Работа над ошибками</button>
             <button id="btn-retry">Пройти ещё раз</button>
             <button id="btn-result-subjects">← К выбору предмета</button>
-            <button id="btn-retry-mistakes" class="hidden">🔁 Работа над ошибками</button>
         </div>
 
         <div id="result-details" class="result-details"></div>
 
     </section>
+
+    <!-- СЛАЙД VI: Тренировка подобного задания от ИИ (открывается в новой вкладке) -->
+    <section id="slide-6" class="screen card hidden">
+        <h2>✨ Тренировка подобного задания</h2>
+        <p id="ai-task-topic" class="review-subtitle"></p>
+        <p id="ai-status" class="ai-status"></p>
+
+        <div id="ai-task-box" class="hidden">
+            <p id="ai-task-statement"></p>
+
+            <div class="answer-row">
+                <label for="ai-answer-input">Ответ:</label>
+                <input type="text" id="ai-answer-input" placeholder="Введите ответ" />
+                <button id="btn-ai-check">Проверить</button>
+            </div>
+
+            <p id="ai-check-result" class="result-message"></p>
+            <div id="ai-task-explanation" class="result-explanation hidden"></div>
+        </div>
+
+        <div class="result-actions">
+            <button id="btn-ai-another" class="hidden">🔄 Решить ещё подобное</button>
+            <button id="btn-ai-close">Закрыть вкладку</button>
+        </div>
+    </section>
+
+    <script>
+        if (new URLSearchParams(window.location.search).get("mode") === "ai") {
+            document.getElementById("slide-1").classList.add("hidden");
+            document.getElementById("slide-6").classList.remove("hidden");
+            document.getElementById("ai-status").innerText = "⏳ Загружаем тренажёр и готовим задание...";
+        }
+    </script>
 
     <script type="py" src="./main.py" config="./pyscript.toml"></script>
 

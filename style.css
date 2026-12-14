@@ -226,6 +226,7 @@ button:disabled {
     display: flex;
     justify-content: center;
     gap: 10px;
+    flex-wrap: wrap;
 }
 
 #btn-result-subjects {
@@ -305,6 +306,89 @@ button:disabled {
 #btn-saved-mistakes:hover,
 #btn-retry-mistakes:hover {
     background-color: #b45309;
+}
+
+/* Кнопка «Тренировать подобное» и Слайд 6 (ИИ) */
+.btn-ai-similar {
+    margin-top: 10px;
+    margin-bottom: 0;
+    background-color: #7c3aed;
+    color: #ffffff;
+    font-size: 13px;
+    padding: 8px 12px;
+}
+
+.btn-ai-similar:hover {
+    background-color: #6d28d9;
+}
+
+.ai-resolved-badge {
+    margin-top: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #15803d;
+}
+
+.ai-status {
+    margin: 12px 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: #6d28d9;
+}
+
+#ai-answer-input {
+    flex: 1;
+    font-size: 16px;
+    padding: 10px 14px;
+    border: 1px solid #bfdbfe;
+    border-radius: 8px;
+    outline: none;
+    min-width: 0;
+}
+
+#ai-answer-input:focus {
+    border-color: #7c3aed;
+    box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.15);
+}
+
+#btn-ai-check,
+#btn-ai-another {
+    background-color: #7c3aed;
+}
+
+#btn-ai-check {
+    margin: 0;
+}
+
+#btn-ai-check:hover,
+#btn-ai-another:hover {
+    background-color: #6d28d9;
+}
+
+#btn-ai-close {
+    background: #d1d5db;
+    color: #1f2937;
+}
+
+#btn-ai-close:hover {
+    background: #afb7c4;
+}
+
+#ai-task-explanation {
+    text-align: left;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 10px 12px;
+    margin-bottom: 16px;
+}
+
+.ai-ok {
+    color: #15803d;
+}
+
+.ai-err {
+    color: #b91c1c;
 }
 
 .hidden {

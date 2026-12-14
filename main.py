@@ -1,8 +1,12 @@
+import asyncio
 import json
+from urllib.parse import quote
 from pyscript import document
 from pyscript.ffi import create_proxy
-from js import alert, setInterval, clearInterval, localStorage
+from pyodide.http import pyfetch
+from js import alert, setInterval, clearInterval, localStorage, window, URLSearchParams
 
+AI_PROXY_URL = "https://functions.yandexcloud.net/d4ee8ne46cmnu488t81d"
 
 ACTIVE_SUBJECTS = {
     "math": "Математика",
@@ -47,7 +51,6 @@ math_tasks = len(TASKS_DB["oge"]["math"][0]["tasks"])
 document.querySelector("#py-status").innerText = "Python готов к обработке данных!"
 
 print("Python готов!")
-
 print("Экзамены:", list(TASKS_DB.keys()))
 print("Предметы ОГЭ:", list(TASKS_DB["oge"].keys()))
 
@@ -63,7 +66,7 @@ def go_to_task(index):
     tasks = state["variant"]["tasks"]
     total = len(tasks)
 
-    if index < 0 or index >= total:      
+    if index < 0 or index >= total:
         return
 
     state["current_index"] = index
@@ -81,8 +84,8 @@ def start_variant(exam, subject):
     state["variant"] = variant
     state["current_index"] = 0
 
-    unlock_answers()                              
-    current_time_seconds = TOTAL_TIME_SECONDS     
+    unlock_answers()
+    current_time_seconds = TOTAL_TIME_SECONDS
 
     show_screen("slide-4")
     start_timer()
@@ -122,7 +125,7 @@ def reset_training(event=None):
     state["subject"] = None
     state["variant"] = None
     state["current_index"] = 0
-    state["answers"] = {}          
+    state["answers"] = {}
 
     show_screen("slide-3")
 
@@ -149,8 +152,11 @@ state = {
     "subject": "math",
     "variant": None,
     "current_index": 0,
-    "answers": {},   
+    "answers": {},
+    "ai_source_entry": None,
+    "ai_task": None,
 }
+
 
 MISTAKES_STORAGE_KEY = "oge_saved_mistakes"
 
@@ -209,16 +215,16 @@ def save_answer(event):
     if value:
         state["answers"][key] = value
         notice.innerText = "Ответ сохранён!"
-        answer_input.classList.add("saved")      
+        answer_input.classList.add("saved")
     else:
         state["answers"].pop(key, None)
         notice.innerText = "Поле пустое — сохранять нечего."
-        answer_input.classList.remove("saved")   
+        answer_input.classList.remove("saved")
 
 p_save = create_proxy(save_answer)
 document.querySelector("#btn-save-answer").addEventListener("click", p_save)
 
-TOTAL_TIME_SECONDS = 3 * 3600 + 55 * 60   
+TOTAL_TIME_SECONDS = 3 * 3600 + 55 * 60
 current_time_seconds = TOTAL_TIME_SECONDS
 timer_interval = None
 
@@ -237,7 +243,7 @@ def start_timer():
     if timer_interval:
         clearInterval(timer_interval)
 
-    p_tick = create_proxy(update_timer)          
+    p_tick = create_proxy(update_timer)
     timer_interval = setInterval(p_tick, 1000)
 
 def update_timer():
@@ -274,7 +280,7 @@ def get_grade_text(percent):
         return "Неплохо! Оценка 3"
     else:
         return "Нужно потренироваться. Оценка 2"
-    
+
 def finish_training(event=None):
     global timer_interval
     if timer_interval:
@@ -291,7 +297,7 @@ def finish_training(event=None):
     mistakes = load_mistakes()
 
     details = document.querySelector("#result-details")
-    details.innerHTML = ""  
+    details.innerHTML = ""
 
     for task in tasks:
         key = f"{state['subject']}:{task['number']}"
@@ -308,13 +314,13 @@ def finish_training(event=None):
         else:
             clean_task = {k: v for k, v in task.items() if k != "_orig_key"}
             mistakes[m_key] = {
-            "subject": task.get("_orig_subject", state["subject"]),
-            "task": clean_task,
+                "subject": task.get("_orig_subject", state["subject"]),
+                "task": clean_task,
             }
 
-        if user_ans: 
+        if user_ans:
             answered_count += 1
-    
+
         item = document.createElement("div")
         item.classList.add("result-item")
         item.classList.add("correct" if is_correct else "wrong")
@@ -336,6 +342,15 @@ def finish_training(event=None):
             expl.classList.add("result-explanation")
             expl.innerText = f"Пояснение: {task['explanation']}"
             item.appendChild(expl)
+
+            item.setAttribute("data-subject", task.get("_orig_subject", state["subject"]))
+            item.setAttribute("data-topic", task["topic"])
+
+            btn_ai = document.createElement("button")
+            btn_ai.classList.add("btn-ai-similar")
+            btn_ai.setAttribute("data-mistake-key", m_key)
+            btn_ai.innerText = "✨ Тренировать подобное"
+            item.appendChild(btn_ai)
 
         details.appendChild(item)
 
@@ -407,3 +422,214 @@ document.querySelector("#btn-saved-mistakes").addEventListener("click", p_mistak
 document.querySelector("#btn-retry-mistakes").addEventListener("click", p_mistakes)
 
 update_mistakes_buttons()
+
+# --- СЛАЙД VI: Тренировка подобного задания в отдельной вкладке ---
+ 
+def clean_ai_json(raw_text):
+    """Убирает обёртки ```json ... ``` (GigaChat их часто добавляет) и парсит JSON."""
+    text = raw_text.strip()
+    if text.startswith("```json"):
+        text = text[7:]
+    elif text.startswith("```"):
+        text = text[3:]
+    if text.endswith("```"):
+        text = text[:-3]
+    text = text.strip()
+ 
+    start = text.find("{")
+    end = text.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        text = text[start : end + 1]
+    return json.loads(text, strict=False)
+    return json.loads(text)
+ 
+def remove_mistakes_by_topic(subject, topic):
+    """Удаляет из списка ошибок ВСЕ задания с таким же предметом и темой."""
+    mistakes = load_mistakes()
+    keys_to_remove = [
+        k for k, entry in mistakes.items()
+        if entry.get("subject") == subject and entry.get("task", {}).get("topic") == topic
+    ]
+    for k in keys_to_remove:
+        mistakes.pop(k, None)
+    if keys_to_remove:
+        save_mistakes(mistakes)
+        update_mistakes_buttons()
+    return len(keys_to_remove)
+ 
+async def generate_similar_task(source_entry):
+    state["ai_source_entry"] = source_entry
+    state["ai_task"] = None
+    source_task = source_entry["task"]
+ 
+    topic_el = document.querySelector("#ai-task-topic")
+    status_el = document.querySelector("#ai-status")
+    box_el = document.querySelector("#ai-task-box")
+    btn_another = document.querySelector("#btn-ai-another")
+ 
+    topic_el.innerText = f"Тема: {source_task.get('topic', '')}"
+    status_el.innerText = "⏳ ИИ придумывает похожее задание..."
+    status_el.classList.remove("hidden")
+    box_el.classList.add("hidden")
+    btn_another.classList.add("hidden")
+    btn_another.disabled = True
+ 
+    show_screen("slide-6")
+ 
+    prompt = (
+    "Ты опытный преподаватель ОГЭ. Составь ОДНУ новую задачу по аналогии с примером ниже "
+    "(измени числа, сюжет или формулировку, но сохрани тот же уровень сложности и тему). "
+    "Обязательно перепроверь свои вычисления. "
+    "Верни ТОЛЬКО валидный JSON без лишнего текста со следующими полями: "
+    "topic, statement, answer_key (строка с коротким ответом), explanation (краткое решение). "
+    "Внутри текстов не используй двойные кавычки \" (заменяй на «ёлочки»), переносы строк и LaTeX."
+    )
+ 
+    sample_task = {
+        "topic": source_task.get("topic", ""),
+        "statement": source_task.get("statement", ""),
+        "answer_key": source_task.get("answer_key", ""),
+        "explanation": source_task.get("explanation", ""),
+    }
+ 
+    try:
+        resp = await pyfetch(
+            AI_PROXY_URL,
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps({"prompt": prompt, "question": sample_task}, ensure_ascii=False),
+        )
+        data = await resp.json()
+ 
+        if not data.get("ok"):
+            raise RuntimeError(data.get("error") or "Неизвестная ошибка прокси")
+ 
+        ai_task = clean_ai_json(data["reply"])
+        if "statement" not in ai_task or "answer_key" not in ai_task:
+            raise ValueError("В ответе ИИ не хватает полей statement или answer_key")
+ 
+        state["ai_task"] = ai_task
+ 
+        document.querySelector("#ai-task-statement").innerText = str(ai_task["statement"])
+        document.querySelector("#ai-answer-input").value = ""
+ 
+        res_el = document.querySelector("#ai-check-result")
+        res_el.innerText = ""
+        res_el.classList.remove("ai-ok", "ai-err")
+ 
+        expl_el = document.querySelector("#ai-task-explanation")
+        expl_el.innerText = ""
+        expl_el.classList.add("hidden")
+ 
+        status_el.classList.add("hidden")
+        box_el.classList.remove("hidden")
+    except Exception as e:
+        status_el.innerText = f"Не удалось сгенерировать задачу: {e}"
+        status_el.classList.remove("hidden")
+        btn_another.classList.remove("hidden")
+    finally:
+        btn_another.disabled = False
+ 
+def open_ai_in_new_tab(event):
+    btn = event.target.closest(".btn-ai-similar")
+    if not btn:
+        return
+    m_key = btn.getAttribute("data-mistake-key")
+    url = f"{window.location.pathname}?mode=ai&key={quote(m_key)}"
+    window.open(url, "_blank")
+ 
+def check_ai_answer(event=None):
+    ai_task = state["ai_task"]
+    source_entry = state["ai_source_entry"]
+    if not ai_task or not source_entry:
+        return
+ 
+    user_ans = document.querySelector("#ai-answer-input").value.strip()
+    res_el = document.querySelector("#ai-check-result")
+    expl_el = document.querySelector("#ai-task-explanation")
+    btn_another = document.querySelector("#btn-ai-another")
+ 
+    res_el.classList.remove("ai-ok", "ai-err")
+ 
+    if not user_ans:
+        res_el.innerText = "Введите ответ перед проверкой."
+        return
+ 
+    right_ans = str(ai_task["answer_key"])
+    if normalize_answer(user_ans) == normalize_answer(right_ans):
+        subject = source_entry["subject"]
+        topic = source_entry["task"]["topic"]
+        removed = remove_mistakes_by_topic(subject, topic)
+ 
+        if removed > 0:
+            res_el.innerText = f"✅ Верно! Все задания темы «{topic}» убраны из списка ошибок ({removed})."
+        else:
+            res_el.innerText = "✅ Верно! Отличная тренировка!"
+        res_el.classList.add("ai-ok")
+    else:
+        res_el.innerText = f"❌ Неверно. Правильный ответ: {right_ans}"
+        res_el.classList.add("ai-err")
+ 
+    explanation = ai_task.get("explanation", "")
+    if explanation:
+        expl_el.innerText = f"Пояснение: {explanation}"
+        expl_el.classList.remove("hidden")
+ 
+    # По результатам решения предлагаем решить ещё
+    btn_another.classList.remove("hidden")
+ 
+def retry_ai_similar(event=None):
+    if state["ai_source_entry"]:
+        asyncio.ensure_future(generate_similar_task(state["ai_source_entry"]))
+ 
+def close_ai_tab(event=None):
+    window.close()
+ 
+def sync_resolved_from_other_tab(event):
+    """Когда вторая вкладка обновляет localStorage, обновляем Слайд 5 в первой вкладке."""
+    if event.key != MISTAKES_STORAGE_KEY:
+        return
+    update_mistakes_buttons()
+    mistakes = load_mistakes()
+ 
+    for card in document.querySelectorAll("#result-details .result-item.wrong"):
+        subj = card.getAttribute("data-subject")
+        topic = card.getAttribute("data-topic")
+        still_exists = any(
+            e.get("subject") == subj and e.get("task", {}).get("topic") == topic
+            for e in mistakes.values()
+        )
+        if not still_exists:
+            card.classList.remove("wrong")
+            card.classList.add("correct")
+            btn = card.querySelector(".btn-ai-similar")
+            if btn:
+                btn.remove()
+            if not card.querySelector(".ai-resolved-badge"):
+                badge = document.createElement("div")
+                badge.classList.add("ai-resolved-badge")
+                badge.innerText = "✅ Тема отработана с ИИ и убрана из списка ошибок"
+                card.appendChild(badge)
+ 
+p_open_ai = create_proxy(open_ai_in_new_tab)
+p_ai_check = create_proxy(check_ai_answer)
+p_ai_another = create_proxy(retry_ai_similar)
+p_ai_close = create_proxy(close_ai_tab)
+p_storage_sync = create_proxy(sync_resolved_from_other_tab)
+ 
+document.querySelector("#result-details").addEventListener("click", p_open_ai)
+document.querySelector("#btn-ai-check").addEventListener("click", p_ai_check)
+document.querySelector("#btn-ai-another").addEventListener("click", p_ai_another)
+document.querySelector("#btn-ai-close").addEventListener("click", p_ai_close)
+window.addEventListener("storage", p_storage_sync)
+ 
+# Проверяем при загрузке страницы: не открыта ли вкладка в режиме ?mode=ai&key=...
+params = URLSearchParams.new(window.location.search)
+if params.get("mode") == "ai":
+    m_key = params.get("key")
+    entry = load_mistakes().get(m_key) if m_key else None
+    if entry:
+        asyncio.ensure_future(generate_similar_task(entry))
+    else:
+        show_screen("slide-6")
+        document.querySelector("#ai-status").innerText = "Эта ошибка уже отработана и убрана из списка ошибок ✅"
