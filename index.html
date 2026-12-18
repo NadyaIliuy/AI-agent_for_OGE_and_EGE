@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Тренажёр ОГЭ — Hello, PyScript!</title>
+    <title>Тренажёр по ОГЭ и ЕГЭ</title>
 
     <!-- Стили PyScript 2024.11.1 -->
     <link rel="stylesheet" href="https://pyscript.net/releases/2024.11.1/core.css" />
@@ -36,6 +36,7 @@
     <!-- СЛАЙД III: Выбор дисциплины (11 предметов по макету) -->
     <section id="slide-3" class="screen card hidden">
     <h2 id="subjects-title">Выбор предмета:</h2>
+    <p class="subject-legend">Синим выделены доступные предметы, серым — разделы в разработке.</p>
     <div class="grid-subjects">
     <button class="btn-subject" data-subject="biology">Биология</button>
     <button class="btn-subject" data-subject="geography">География</button>
@@ -50,7 +51,7 @@
     <button class="btn-subject" data-subject="chemistry">Химия</button>
     </div>
     <p id="subject-notice" class="hidden"></p>
-    <button id="btn-saved-mistakes" class="hidden">🔁 Вариант из ошибок (0)</button>
+    <button id="btn-saved-mistakes" class="hidden">🔁 Вариант по ошибкам (0)</button>
     <button id="btn-back-to-2">← Назад на предыдущий слайд</button>
     </section>
 
@@ -102,7 +103,7 @@
         </div>
 
         <div class="result-actions">
-            <button id="btn-retry-mistakes" class="hidden">🔁 Работа над ошибками</button>
+            <button id="btn-retry-mistakes" class="hidden">🔁 Вариант по ошибкам (0)</button>
             <button id="btn-retry">Пройти ещё раз</button>
             <button id="btn-result-subjects">← К выбору предмета</button>
         </div>

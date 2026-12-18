@@ -91,13 +91,13 @@ button:hover {
 }
 
 #btn-finish-training {
-    background-color: #16a34a;
+    background-color: #4373db;
     color: #ffffff;
     white-space: nowrap;
 }
 
 #btn-finish-training:hover {
-    background-color: #15803d;
+    background-color: #2259d1;
 }
 
 #task-counter {
@@ -162,21 +162,6 @@ button:disabled {
     color: #1e40af; 
     font-size: 1.1rem;
     font-family: inherit;
-}
-
-#btn-finish-training {
-    background-color: #4373db;
-    color: #ffffff;
-    border: none;
-    border-radius: 8px;
-    padding: 10px 16px;
-    font-size: 14px;
-    cursor: pointer;
-    white-space: nowrap;
-}
-
-#btn-finish-training:hover {
-    background-color: #2259d1;
 }
 
 .result-score {
@@ -297,15 +282,18 @@ button:disabled {
     color: #b91c1c;
 }
 
-#btn-saved-mistakes,
+#btn-saved-mistakes {
+    display: none !important;
+}
+
 #btn-retry-mistakes {
-    background-color: #d97706;
+    background-color: #2c3e8f;
     color: #ffffff;
 }
 
 #btn-saved-mistakes:hover,
 #btn-retry-mistakes:hover {
-    background-color: #b45309;
+    background-color: #233270;
 }
 
 /* Кнопка «Тренировать подобное» и Слайд 6 (ИИ) */
@@ -389,6 +377,26 @@ button:disabled {
 
 .ai-err {
     color: #b91c1c;
+}
+
+/* Неактивные кнопки (предметы и разделы в разработке) */
+.btn-subject.inactive,
+button.btn-inactive {
+    background-color: #e2e8f0;
+    color: #64748b;
+    border: 1px dashed #cbd5e1;
+}
+
+.btn-subject.inactive:hover,
+button.btn-inactive:hover {
+    background-color: #cbd5e1;
+    color: #475569;
+}
+
+.subject-legend {
+    font-size: 13px;
+    color: #64748b;
+    margin: 4px 0 14px;
 }
 
 .hidden {

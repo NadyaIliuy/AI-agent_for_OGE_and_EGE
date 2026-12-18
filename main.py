@@ -13,6 +13,27 @@ ACTIVE_SUBJECTS = {
     "physics": "Физика",
 }
 
+def style_subject_buttons():
+    for btn in document.querySelectorAll(".btn-subject"):
+        subject = btn.getAttribute("data-subject")
+        if subject in ACTIVE_SUBJECTS:
+            btn.classList.remove("inactive")
+            btn.setAttribute("title", "Доступно для тренировки")
+        else:
+            btn.classList.add("inactive")
+            btn.setAttribute("title", "Раздел пока в разработке")
+
+style_subject_buttons()
+
+def show_exam_wip(event):
+    notice = document.querySelector("#exam-notice")
+    notice.innerText = "Раздел «Прорешенные варианты» пока в разработке. Попробуйте «Новый вариант»!"
+    notice.classList.remove("hidden")
+
+p_wip = create_proxy(show_exam_wip)
+document.querySelector("#btn-solved-oge").addEventListener("click", p_wip)
+document.querySelector("#btn-solved-ege").addEventListener("click", p_wip)
+
 def show_screen(screen_id):
     for section in document.querySelectorAll(".screen"):
         section.classList.add("hidden")
@@ -178,9 +199,9 @@ def update_mistakes_buttons():
     btn_slide5 = document.querySelector("#btn-retry-mistakes")
 
     if count > 0:
-        btn_slide3.innerText = f"🔁 Работа над ошибками ({count})"
+        btn_slide3.innerText = f"🔁 Вариант по ошибкам ({count})"
         btn_slide3.classList.remove("hidden")
-        btn_slide5.innerText = f"🔁 Работа над ошибками ({count})"
+        btn_slide5.innerText = f"🔁 Вариант по ошибкам ({count})"
         btn_slide5.classList.remove("hidden")
     else:
         btn_slide3.classList.add("hidden")
@@ -294,7 +315,11 @@ def finish_training(event=None):
     total = len(tasks)
     correct_count = 0
     answered_count = 0
-    mistakes = load_mistakes()
+
+    if state["subject"] == "mistakes":
+        mistakes = load_mistakes()
+    else:
+        mistakes = {}
 
     details = document.querySelector("#result-details")
     details.innerHTML = ""
@@ -622,8 +647,7 @@ document.querySelector("#btn-ai-check").addEventListener("click", p_ai_check)
 document.querySelector("#btn-ai-another").addEventListener("click", p_ai_another)
 document.querySelector("#btn-ai-close").addEventListener("click", p_ai_close)
 window.addEventListener("storage", p_storage_sync)
- 
-# Проверяем при загрузке страницы: не открыта ли вкладка в режиме ?mode=ai&key=...
+
 params = URLSearchParams.new(window.location.search)
 if params.get("mode") == "ai":
     m_key = params.get("key")
