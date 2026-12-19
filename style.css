@@ -436,6 +436,154 @@ button.btn-inactive:hover {
     background-color: #b45309;
 }
 
+/* Картинки к условию задачи (1 или несколько) */
+.task-media {
+    margin: 14px 0;
+}
+
+.task-media.media-single {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+.task-media.media-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+}
+
+.task-figure {
+    margin: 0;
+    padding: 8px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    text-align: center;
+}
+
+.task-figure img {
+    max-width: 100%;
+    max-height: 280px;
+    object-fit: contain;
+    border-radius: 6px;
+    cursor: zoom-in;
+    display: block;
+    margin: 0 auto;
+}
+
+.task-figure figcaption {
+    margin-top: 6px;
+    font-size: 12px;
+    color: #64748b;
+}
+
+/* Картинки-варианты ответов 1), 2), 3), 4) */
+.task-image-options {
+    margin: 14px 0;
+}
+
+.img-options-hint {
+    margin: 0 0 8px;
+    font-size: 13px;
+    color: #475569;
+}
+
+.img-options-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 10px;
+}
+
+.img-option-card {
+    background: #ffffff;
+    border: 2px solid #cbd5e1;
+    border-radius: 10px;
+    padding: 8px;
+    cursor: pointer;
+    text-align: left;
+    transition: border-color 0.15s, box-shadow 0.15s, background-color 0.15s;
+}
+
+.img-option-card:hover {
+    border-color: #4373db;
+    background: #f8fafc;
+}
+
+.img-option-card.selected {
+    border-color: #2563eb;
+    background: #eff6ff;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+}
+
+.img-option-badge {
+    display: inline-block;
+    font-weight: 700;
+    font-size: 14px;
+    color: #1e40af;
+    margin-bottom: 6px;
+}
+
+.img-option-card img {
+    max-width: 100%;
+    max-height: 180px;
+    object-fit: contain;
+    display: block;
+    margin: 0 auto;
+}
+
+.img-fallback {
+    font-size: 12px;
+    color: #b91c1c;
+    padding: 8px;
+}
+
+/* Миниатюры в разборе на Слайде 5 */
+.result-thumbs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 6px 0;
+}
+
+.result-thumbs img {
+    max-height: 70px;
+    max-width: 120px;
+    object-fit: contain;
+    border: 1px solid #cbd5e1;
+    border-radius: 6px;
+    background: #ffffff;
+    cursor: zoom-in;
+}
+
+/* Лайтбокс (увеличение по клику) */
+.img-lightbox {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.85);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    z-index: 9999;
+    padding: 20px;
+    cursor: zoom-out;
+}
+
+.img-lightbox img {
+    max-width: 92vw;
+    max-height: 82vh;
+    background: #ffffff;
+    border-radius: 10px;
+    padding: 8px;
+}
+
+.img-lightbox-hint {
+    color: #e2e8f0;
+    font-size: 13px;
+    margin-top: 10px;
+}
+
 .hidden {
     display: none;
 }

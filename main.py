@@ -302,16 +302,144 @@ def update_mistakes_buttons():
         else:
             btn_slide5.classList.add("hidden")
 
+def _normalize_media_list(raw_items):
+    """Приводит список строк/словарей к единому формату [{'src', 'caption', 'label'}] без дублей."""
+    seen = set()
+    result = []
+    for item in (raw_items or []):
+        if isinstance(item, str):
+            src = item.strip()
+            entry = {"src": src, "caption": "", "label": ""}
+        elif isinstance(item, dict):
+            src = str(item.get("src") or item.get("url") or item.get("image") or "").strip()
+            entry = {
+                "src": src,
+                "caption": str(item.get("caption") or item.get("text") or "").strip(),
+                "label": str(item.get("label") or "").strip(),
+            }
+        else:
+            continue
+ 
+        if src and src not in seen:
+            seen.add(src)
+            result.append(entry)
+    return result
+ 
+def extract_task_media(task):
+    """Разделяет картинки на иллюстрации к условию и картинки-варианты ответов."""
+    explicit_options = _normalize_media_list(task.get("image_options"))
+    raw_images = _normalize_media_list(task.get("images"))
+ 
+    if explicit_options:
+        return raw_images, explicit_options
+ 
+    condition_images = []
+    option_images = []
+    for item in raw_images:
+        if "xs3qvrsrc" in item["src"]:
+            option_images.append(item)
+        else:
+            condition_images.append(item)
+ 
+    return condition_images, option_images
+ 
+def is_matching_task(task):
+    """Определяет задачу на соответствие (ответ вида '132'), где нельзя затирать ввод одним кликом."""
+    if task.get("option_mode") == "sequence":
+        return True
+    if task.get("option_mode") == "single":
+        return False
+    text = f"{task.get('topic', '')} {task.get('statement', '')}".lower()
+    return "соответств" in text
+ 
+def _create_safe_img(src, alt_text):
+    img = document.createElement("img")
+    img.src = src
+    img.alt = alt_text
+    img.loading = "lazy"
+    img.setAttribute(
+        "onerror",
+        "this.style.display='none'; var d=document.createElement('div'); d.className='img-fallback'; d.innerText='⚠️ Изображение недоступно'; this.parentNode.appendChild(d);",
+    )
+    return img
+ 
+def render_task_images(task, saved_answer=""):
+    media_el = document.querySelector("#task-media")
+    options_el = document.querySelector("#task-image-options")
+ 
+    media_el.innerHTML = ""
+    media_el.classList.remove("media-single", "media-grid")
+    media_el.classList.add("hidden")
+ 
+    options_el.innerHTML = ""
+    options_el.classList.add("hidden")
+ 
+    condition_images, option_images = extract_task_media(task)
+ 
+    # 1) Картинки к условию (1 или несколько)
+    if condition_images:
+        media_el.classList.add("media-single" if len(condition_images) == 1 else "media-grid")
+        for idx, item in enumerate(condition_images, start=1):
+            fig = document.createElement("figure")
+            fig.classList.add("task-figure")
+            img = _create_safe_img(item["src"], item["caption"] or f"Рисунок {idx}")
+            img.classList.add("zoomable-img")
+            fig.appendChild(img)
+ 
+            caption_text = item["caption"] or (f"Рисунок {idx}" if len(condition_images) > 1 else "")
+            if caption_text:
+                cap = document.createElement("figcaption")
+                cap.innerText = caption_text
+                fig.appendChild(cap)
+ 
+            media_el.appendChild(fig)
+        media_el.classList.remove("hidden")
+ 
+    # 2) Картинки-варианты ответов
+    if option_images:
+        matching = is_matching_task(task)
+        mode = "sequence" if matching else "single"
+ 
+        hint = document.createElement("p")
+        hint.classList.add("img-options-hint")
+        if matching:
+            hint.innerText = "Варианты (клик — увеличить; введите последовательность цифр в поле ответа):"
+        else:
+            hint.innerText = "Выберите вариант ответа (клик по карточке подставит номер):"
+        options_el.appendChild(hint)
+ 
+        grid = document.createElement("div")
+        grid.classList.add("img-options-grid")
+ 
+        for idx, item in enumerate(option_images, start=1):
+            label = item["label"] or str(idx)
+            card = document.createElement("div")
+            card.classList.add("img-option-card")
+            card.setAttribute("data-option", label)
+            card.setAttribute("data-mode", mode)
+ 
+            if not matching and saved_answer.strip() == label:
+                card.classList.add("selected")
+ 
+            badge = document.createElement("div")
+            badge.classList.add("img-option-badge")
+            badge.innerText = f"{label})" + (f" {item['caption']}" if item["caption"] else "")
+            card.appendChild(badge)
+ 
+            img = _create_safe_img(item["src"], f"Вариант {label}")
+            card.appendChild(img)
+            grid.appendChild(card)
+ 
+        options_el.appendChild(grid)
+        options_el.classList.remove("hidden")
+
 def render_task(task):
     document.querySelector("#task-title").innerText = f"Задание {task['number']}"
     document.querySelector("#task-topic").innerText = f"Тема: {task['topic']}"
-    statement_el = document.querySelector("#task-statement")
-    statement_el.innerText = task["statement"]
-    if hasattr(window, "renderMath"):
-        window.renderMath(statement_el)
 
     key = f"{state['subject']}:{task['id']}"
-    saved = state["answers"].get(key, "")
+    saved = state["answers"].get(key, "")          # ← СНАЧАЛА получаем saved
+    render_task_images(task, saved)                # ← ПОТОМ передаём его в картинки!
 
     answer_input = document.querySelector("#answer-input")
     answer_input.value = saved
@@ -322,6 +450,43 @@ def render_task(task):
         answer_input.classList.remove("saved")
 
     document.querySelector("#save-result").innerText = ""
+
+    statement_el = document.querySelector("#task-statement")
+    statement_el.innerText = task["statement"]
+    if hasattr(window, "renderMath"):
+        window.renderMath(statement_el)
+
+def on_media_click(event):
+    img = event.target.closest("img.zoomable-img")
+    if img and hasattr(window, "openLightbox"):
+        window.openLightbox(img.src)
+
+def on_image_option_click(event):
+    card = event.target.closest(".img-option-card")
+    if not card:
+        return
+
+    mode = card.getAttribute("data-mode")
+    if mode != "single":
+        img = card.querySelector("img")
+        if img and hasattr(window, "openLightbox"):
+            window.openLightbox(img.src)
+        return
+
+    answer_input = document.querySelector("#answer-input")
+    if answer_input.disabled:
+        return
+
+    label = card.getAttribute("data-option")
+    answer_input.value = label
+    for el in document.querySelectorAll("#task-image-options .img-option-card"):
+        el.classList.remove("selected")
+    card.classList.add("selected")
+
+p_media_click = create_proxy(on_media_click)
+p_opt_click = create_proxy(on_image_option_click)
+document.querySelector("#task-media").addEventListener("click", p_media_click)
+document.querySelector("#task-image-options").addEventListener("click", p_opt_click)
 
 def save_answer(event):
     task = state["variant"]["tasks"][state["current_index"]]
@@ -410,93 +575,118 @@ def finish_training(event=None):
     if timer_interval:
         clearInterval(timer_interval)
         timer_interval = None
-
+ 
     if not state["variant"]:
         return
-
+ 
     tasks = state["variant"]["tasks"]
     total = len(tasks)
+    graded_total = 0
     correct_count = 0
     answered_count = 0
-
-    if state["subject"] == "mistakes":
-        mistakes = load_mistakes()
-    else:
-        mistakes = {}
-
+    mistakes = load_mistakes()
+ 
     details = document.querySelector("#result-details")
     details.innerHTML = ""
-
+ 
     for task in tasks:
         key = f"{state['subject']}:{task['id']}"
         user_ans = state["answers"].get(key, "")
-        right_ans = task["answer_key"]
+        right_ans = str(task.get("answer_key", "")).strip()
+ 
+        if user_ans:
+            answered_count += 1
+ 
+        item = document.createElement("div")
+        item.classList.add("result-item")
+ 
+        # Если ключа ответа ещё нет — не считаем ошибкой и не пишем в localStorage
+        if not right_ans:
+            title = document.createElement("div")
+            title.innerText = f"ℹ️ Задание {task['number']} ({task['topic']})"
+ 
+            answers_line = document.createElement("div")
+            shown_user_ans = user_ans if user_ans else "нет ответа"
+            answers_line.innerText = f"Ваш ответ: {shown_user_ans} | Автопроверка пока в разработке"
+ 
+            item.appendChild(title)
+            item.appendChild(answers_line)
+            details.appendChild(item)
+            continue
+ 
+        graded_total += 1
         is_correct = normalize_answer(user_ans) == normalize_answer(right_ans)
-
+ 
         if is_correct:
             correct_count += 1
-
-        m_key = task.get("_orig_key") or f"{state['subject']}:{task['id']}"
+ 
+        m_key = f"{state['subject']}:{task['id']}"
         if is_correct:
             mistakes.pop(m_key, None)
         else:
-            clean_task = {k: v for k, v in task.items() if k != "_orig_key"}
+            clean_task = {k: v for k, v in task.items() if not k.startswith("_")}
             mistakes[m_key] = {
-                "subject": task.get("_orig_subject", state["subject"]),
+                "subject": state["subject"],
                 "task": clean_task,
             }
-
-        if user_ans:
-            answered_count += 1
-
-        item = document.createElement("div")
-        item.classList.add("result-item")
+ 
         item.classList.add("correct" if is_correct else "wrong")
-
+ 
         shown_user_ans = user_ans if user_ans else "нет ответа"
         status_icon = "✅" if is_correct else "❌"
-
+ 
         title = document.createElement("div")
         title.innerText = f"{status_icon} Задание {task['number']} ({task['topic']})"
-
+ 
         answers_line = document.createElement("div")
         answers_line.innerText = f"Ваш ответ: {shown_user_ans} | Правильный: {right_ans}"
-
+ 
         item.appendChild(title)
         item.appendChild(answers_line)
-
+ 
         if not is_correct:
+            cond_imgs, opt_imgs = extract_task_media(task)
+            all_imgs = cond_imgs + opt_imgs
+            if all_imgs:
+                thumbs = document.createElement("div")
+                thumbs.classList.add("result-thumbs")
+                for idx_i, media_item in enumerate(all_imgs, start=1):
+                    t_img = _create_safe_img(media_item["src"], f"Рис. {idx_i}")
+                    t_img.classList.add("zoomable-img")
+                    thumbs.appendChild(t_img)
+                item.appendChild(thumbs)
+ 
             expl = document.createElement("div")
             expl.classList.add("result-explanation")
             expl.innerText = f"Пояснение: {task['explanation']}"
             item.appendChild(expl)
-
-            item.setAttribute("data-subject", task.get("_orig_subject", state["subject"]))
+ 
+            item.setAttribute("data-subject", state["subject"])
             item.setAttribute("data-topic", task["topic"])
-
+ 
             btn_ai = document.createElement("button")
             btn_ai.classList.add("btn-ai-similar")
             btn_ai.setAttribute("data-mistake-key", m_key)
             btn_ai.innerText = "✨ Тренировать подобное"
             item.appendChild(btn_ai)
-
+ 
         details.appendChild(item)
-
+ 
     save_mistakes(mistakes)
     update_mistakes_buttons()
-
-    wrong_count = total - correct_count
-    percent = round(correct_count / total * 100)
-
+ 
+    wrong_count = graded_total - correct_count
+    percent = round(correct_count / graded_total * 100) if graded_total > 0 else 0
+ 
     document.querySelector("#result-percent").innerText = f"{percent}%"
     document.querySelector("#result-grade").innerText = get_grade_text(percent)
     document.querySelector("#stat-answered").innerText = f"Решено: {answered_count} из {total}"
     document.querySelector("#stat-correct").innerText = f"Верно: {correct_count}"
     document.querySelector("#stat-wrong").innerText = f"Ошибок: {wrong_count}"
-
+ 
     if hasattr(window, "renderMath"):
         window.renderMath(details)
-
+ 
     show_screen("slide-5")
 
 p_finish = create_proxy(finish_training)
@@ -623,7 +813,7 @@ async def generate_similar_task(source_entry):
     show_screen("slide-6")
 
     prompt = (
-    "Ты опытный преподаватель ОГЭ. Составь ОДНУ новую задачу по аналогии с примером ниже "
+    "Ты опытный преподаватель ОГЭ. Составь ОДНУ новую задачу по аналогии с примером ниже. Если исходная задача ссылается на рисунок или график, составь аналогичную чисто текстовую задачу без рисунка."
     "(измени числа, сюжет или формулировку, но сохрани тот же уровень сложности и тему). "
     "Обязательно перепроверь свои вычисления. "
     "Верни ТОЛЬКО валидный JSON без лишнего текста со следующими полями: "
@@ -764,6 +954,7 @@ p_ai_close = create_proxy(close_ai_tab)
 p_storage_sync = create_proxy(sync_resolved_from_other_tab)
 
 document.querySelector("#result-details").addEventListener("click", p_open_ai)
+document.querySelector("#result-details").addEventListener("click", p_media_click)
 document.querySelector("#btn-ai-check").addEventListener("click", p_ai_check)
 document.querySelector("#btn-ai-another").addEventListener("click", p_ai_another)
 document.querySelector("#btn-ai-close").addEventListener("click", p_ai_close)

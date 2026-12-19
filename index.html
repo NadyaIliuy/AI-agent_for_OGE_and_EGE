@@ -80,6 +80,8 @@
         <h2 id="task-title">Задание ?</h2>
         <p id="task-topic">Тема: ?</p>
         <p id="task-statement">Здесь будет условие задачи</p>
+        <div id="task-media" class="task-media hidden"></div>
+        <div id="task-image-options" class="task-image-options hidden"></div>
 
         <div class="answer-row">
             <label for="answer-input">Ответ:</label>
@@ -146,6 +148,12 @@
         </div>
     </section>
 
+    <!-- Увеличение картинки по клику -->
+    <div id="img-lightbox" class="img-lightbox hidden">
+        <img id="img-lightbox-pic" src="" alt="Увеличенный рисунок" />
+        <p class="img-lightbox-hint">Нажмите в любом месте, чтобы закрыть</p>
+    </div>
+
     <script>
         if (new URLSearchParams(window.location.search).get("mode") === "ai") {
             document.getElementById("slide-1").classList.add("hidden");
@@ -154,6 +162,19 @@
         }
 
         // Мост JS <-> Python: превращает \(x^2\) в красивые формулы
+        window.openLightbox = function(src) {
+            const box = document.getElementById("img-lightbox");
+            const pic = document.getElementById("img-lightbox-pic");
+            if (box && pic && src) {
+                pic.src = src;
+                box.classList.remove("hidden");
+            }
+        };
+
+        document.getElementById("img-lightbox").addEventListener("click", function() {
+            this.classList.add("hidden");
+            document.getElementById("img-lightbox-pic").src = "";
+        });
         window.renderMath = function(el) {
             if (window.renderMathInElement && el) {
                 window.renderMathInElement(el, {
