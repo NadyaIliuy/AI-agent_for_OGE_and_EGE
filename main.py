@@ -183,12 +183,14 @@ def reset_training(event=None):
 
     unlock_answers()
 
+    state["mode"] = "variant"
     state["exam"] = None
     state["subject"] = None
     state["variant"] = None
     state["current_index"] = 0
     state["answers"] = {}
 
+    update_mistakes_buttons()
     show_screen("slide-3")
 
 p_back3 = create_proxy(reset_training)
@@ -210,6 +212,7 @@ document.querySelector("#btn-prev-task").addEventListener("click", p_prev)
 document.querySelector("#btn-next-task").addEventListener("click", p_next)
 
 state = {
+    "mode": "variant",
     "exam": "oge",
     "subject": "math",
     "variant": None,
@@ -234,19 +237,70 @@ def load_mistakes():
 def save_mistakes(mistakes):
     localStorage.setItem(MISTAKES_STORAGE_KEY, json.dumps(mistakes, ensure_ascii=False))
 
-def update_mistakes_buttons():
-    count = len(load_mistakes())
-    btn_slide3 = document.querySelector("#btn-saved-mistakes")
-    btn_slide5 = document.querySelector("#btn-retry-mistakes")
+def get_subject_name(subject_key):
+    return ACTIVE_SUBJECTS.get(subject_key, subject_key)
 
-    if count > 0:
-        btn_slide3.innerText = f"🔁 Ещё раз прорешать неправильно решённые задания ({count})"
-        btn_slide3.classList.remove("hidden")
-        btn_slide5.innerText = f"🔁 Ещё раз прорешать неправильно решённые задания ({count})"
-        btn_slide5.classList.remove("hidden")
-    else:
-        btn_slide3.classList.add("hidden")
-        btn_slide5.classList.add("hidden")
+def get_mistakes_for_subject(subject_key):
+    """Возвращает только сохранённые ошибки указанного предмета."""
+    all_mistakes = load_mistakes()
+    return {
+        k: entry
+        for k, entry in all_mistakes.items()
+        if entry.get("subject") == subject_key
+    }
+
+def count_mistakes_by_subject():
+    """Считает ошибки по каждому предмету: {'math': 3, 'physics': 2}."""
+    counts = {}
+    for entry in load_mistakes().values():
+        subj = entry.get("subject")
+        if subj:
+            counts[subj] = counts.get(subj, 0) + 1
+    return counts
+
+def update_mistakes_buttons():
+    counts = count_mistakes_by_subject()
+
+    # 1) Слайд 3: отдельные кнопки ошибок для каждого предмета
+    box = document.querySelector("#mistakes-by-subject")
+    if box is not None:
+        box.innerHTML = ""
+        ordered_subjects = [s for s in ACTIVE_SUBJECTS if counts.get(s, 0) > 0]
+        for s in counts:
+            if s not in ordered_subjects and counts[s] > 0:
+                ordered_subjects.append(s)
+
+        if ordered_subjects:
+            title = document.createElement("p")
+            title.classList.add("mistakes-by-subject-title")
+            title.innerText = "🔁 Неправильно решённые задания по предметам:"
+            box.appendChild(title)
+
+            btn_list = document.createElement("div")
+            btn_list.classList.add("mistakes-by-subject-list")
+            for subj in ordered_subjects:
+                btn = document.createElement("button")
+                btn.classList.add("btn-subject-mistakes")
+                btn.setAttribute("data-subject", subj)
+                btn.innerText = f"{get_subject_name(subj)} ({counts[subj]})"
+                btn_list.appendChild(btn)
+            box.appendChild(btn_list)
+            box.classList.remove("hidden")
+        else:
+            box.classList.add("hidden")
+
+    # 2) Слайд 5: кнопка работы над ошибками ТОЛЬКО текущего предмета
+    btn_slide5 = document.querySelector("#btn-retry-mistakes")
+    current_subject = state.get("subject")
+    if btn_slide5 is not None:
+        subj_count = counts.get(current_subject, 0) if current_subject else 0
+        if subj_count > 0:
+            btn_slide5.innerText = (
+                f"🔁 Ещё раз прорешать неправильно решённые задания: {get_subject_name(current_subject)} ({subj_count})"
+            )
+            btn_slide5.classList.remove("hidden")
+        else:
+            btn_slide5.classList.add("hidden")
 
 def render_task(task):
     document.querySelector("#task-title").innerText = f"Задание {task['number']}"
@@ -256,7 +310,7 @@ def render_task(task):
     if hasattr(window, "renderMath"):
         window.renderMath(statement_el)
 
-    key = f"{state['subject']}:{task['number']}"
+    key = f"{state['subject']}:{task['id']}"
     saved = state["answers"].get(key, "")
 
     answer_input = document.querySelector("#answer-input")
@@ -271,7 +325,7 @@ def render_task(task):
 
 def save_answer(event):
     task = state["variant"]["tasks"][state["current_index"]]
-    key = f"{state['subject']}:{task['number']}"
+    key = f"{state['subject']}:{task['id']}"
     value = document.querySelector("#answer-input").value.strip()
 
     answer_input = document.querySelector("#answer-input")
@@ -374,7 +428,7 @@ def finish_training(event=None):
     details.innerHTML = ""
 
     for task in tasks:
-        key = f"{state['subject']}:{task['number']}"
+        key = f"{state['subject']}:{task['id']}"
         user_ans = state["answers"].get(key, "")
         right_ans = task["answer_key"]
         is_correct = normalize_answer(user_ans) == normalize_answer(right_ans)
@@ -452,10 +506,12 @@ p_back3_1 = create_proxy(reset_training)
 document.querySelector("#btn-result-subjects").addEventListener("click", p_back3_1)
 
 def retry_variant(event=None):
-    if state["subject"] == "mistakes":
-        start_mistakes_training()
+    if not state["subject"]:
         return
-    if not state["exam"] or not state["subject"]:
+    if state["mode"] == "mistakes":
+        start_mistakes_training(state["subject"])
+        return
+    if not state["exam"]:
         return
     state["answers"] = {}
     start_variant(state["exam"], state["subject"])
@@ -463,26 +519,28 @@ def retry_variant(event=None):
 p_back4 = create_proxy(retry_variant)
 document.querySelector("#btn-retry").addEventListener("click", p_back4)
 
-def start_mistakes_training(event=None):
+def start_mistakes_training(subject):
     global current_time_seconds
-    mistakes = load_mistakes()
-    if not mistakes:
-        alert("Сохранённых ошибок нет — все задания решены верно!")
+    if not subject:
+        return
+
+    subj_mistakes = get_mistakes_for_subject(subject)
+    if not subj_mistakes:
+        alert(f"По предмету «{get_subject_name(subject)}» сохранённых ошибок нет!")
         return
 
     mistake_tasks = []
-    for idx, (m_key, entry) in enumerate(mistakes.items(), start=1):
+    for idx, (m_key, entry) in enumerate(subj_mistakes.items(), start=1):
         task_copy = dict(entry["task"])
         task_copy["number"] = idx
-        task_copy["_orig_key"] = m_key
-        task_copy["_orig_subject"] = entry["subject"]
         mistake_tasks.append(task_copy)
 
-    state["exam"] = "oge"
-    state["subject"] = "mistakes"
+    state["mode"] = "mistakes"
+    state["exam"] = state.get("exam") or "oge"
+    state["subject"] = subject
     state["variant"] = {
-        "variant_id": "mistakes-mode",
-        "title": "Работа над ошибками",
+        "variant_id": f"mistakes-{subject}",
+        "title": f"Работа над ошибками: {get_subject_name(subject)}",
         "tasks": mistake_tasks,
     }
     state["current_index"] = 0
@@ -494,9 +552,21 @@ def start_mistakes_training(event=None):
     start_timer()
     go_to_task(0)
 
-p_mistakes = create_proxy(start_mistakes_training)
-document.querySelector("#btn-saved-mistakes").addEventListener("click", p_mistakes)
-document.querySelector("#btn-retry-mistakes").addEventListener("click", p_mistakes)
+def on_subject_mistakes_click(event):
+    btn = event.target.closest(".btn-subject-mistakes")
+    if not btn:
+        return
+    subject = btn.getAttribute("data-subject")
+    start_mistakes_training(subject)
+
+def on_retry_current_mistakes(event):
+    start_mistakes_training(state["subject"])
+
+p_subject_mistakes = create_proxy(on_subject_mistakes_click)
+p_retry_mistakes = create_proxy(on_retry_current_mistakes)
+
+document.querySelector("#mistakes-by-subject").addEventListener("click", p_subject_mistakes)
+document.querySelector("#btn-retry-mistakes").addEventListener("click", p_retry_mistakes)
 
 update_mistakes_buttons()
 
