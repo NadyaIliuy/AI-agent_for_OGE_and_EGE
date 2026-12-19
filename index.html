@@ -12,6 +12,10 @@
 
     <!-- Наши собственные стили оформления -->
     <link rel="stylesheet" href="./style.css" />
+    <!-- KaTeX для красивого отображения формул \(...\) из базы ФИПИ -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
 </head>
 <body>
     
@@ -21,17 +25,22 @@
         <p>Добро пожаловать!</p>
         <button id="btn-start">Начать</button>
         <p id="py-status">Загружаем Python...</p>
+        <a id="btn-feedback" class="feedback-link" href="https://forms.gle/bkappvyZwBeBsgdX7" target="_blank">
+        💬 Оставить отзыв / сообщить об ошибке
+        </a>
     </section>
 
     <!-- СЛАЙД II/1: Выбор экзамена (пока спрятан классом hidden!) -->
     <section id="slide-2-1" class="screen card hidden">
        <h2>Выбор экзамена:</h2>
+       <p class="subject-legend">Синим выделены доступные варианты, серым — разделы в разработке.</p>
         <button id="btn-new-oge">Новый вариант ОГЭ</button>
         <button id="btn-new-ege">Новый вариант ЕГЭ</button>
-        <button id="btn-solved-oge">Прорешенные варианты ОГЭ</button>
-        <button id="btn-solved-ege">Прорешенные варианты ЕГЭ</button>
+        <button id="btn-solved-oge" class="btn-inactive">Прорешенные варианты ОГЭ</button>
+        <button id="btn-solved-ege" class="btn-inactive">Прорешенные варианты ЕГЭ</button>
+        <p id="exam-notice" class="hidden"></p>
         <button id="btn-back-to-1">← Назад на предыдущий слайд</button>
-    </section>   
+    </section>
 
     <!-- СЛАЙД III: Выбор дисциплины (11 предметов по макету) -->
     <section id="slide-3" class="screen card hidden">
@@ -51,7 +60,7 @@
     <button class="btn-subject" data-subject="chemistry">Химия</button>
     </div>
     <p id="subject-notice" class="hidden"></p>
-    <button id="btn-saved-mistakes" class="hidden">🔁 Вариант по ошибкам (0)</button>
+    <button id="btn-saved-mistakes" class="hidden">🔁 Ещё раз прорешать неправильно решённые задания (0)</button>
     <button id="btn-back-to-2">← Назад на предыдущий слайд</button>
     </section>
 
@@ -103,7 +112,7 @@
         </div>
 
         <div class="result-actions">
-            <button id="btn-retry-mistakes" class="hidden">🔁 Вариант по ошибкам (0)</button>
+            <button id="btn-retry-mistakes" class="hidden">🔁 Ещё раз прорешать неправильно решённые задания (0)</button>
             <button id="btn-retry">Пройти ещё раз</button>
             <button id="btn-result-subjects">← К выбору предмета</button>
         </div>
@@ -143,9 +152,23 @@
             document.getElementById("slide-6").classList.remove("hidden");
             document.getElementById("ai-status").innerText = "⏳ Загружаем тренажёр и готовим задание...";
         }
+
+        // Мост JS <-> Python: превращает \(x^2\) в красивые формулы
+        window.renderMath = function(el) {
+            if (window.renderMathInElement && el) {
+                window.renderMathInElement(el, {
+                    delimiters: [
+                        { left: "$$", right: "$$", display: true },
+                        { left: "\\[", right: "\\]", display: true },
+                        { left: "\\(", right: "\\)", display: false }
+                    ],
+                    throwOnError: false
+                });
+            }
+        };
     </script>
 
-    <script type="py" src="./main.py" config="./pyscript.toml"></script>
+    <script type="py" src="./main.py?v=4" config="./pyscript.toml?v=4"></script>
 
 </body>
 </html>

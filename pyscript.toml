@@ -1,2 +1,1 @@
-[files]
-"./data/tasks_oge.json" = "data/tasks_oge.json"
+name = "OGE Trainer"
