@@ -64,6 +64,32 @@
     <button id="btn-back-to-2">← Назад на предыдущий слайд</button>
     </section>
 
+    <!-- СЛАЙД III-2: Выбор конкретного варианта и статусы прорешивания -->
+ <section id="slide-3-2" class="screen card hidden">
+     <h2 id="variants-title">Выбор варианта:</h2>
+     <p id="variants-summary" class="variants-summary"></p>
+
+     <div class="variants-toolbar">
+         <button id="btn-random-variant">🎲 Случайный вариант</button>
+         <div class="variants-filters">
+             <button class="btn-var-filter active" data-filter="all">Все</button>
+             <button class="btn-var-filter" data-filter="todo">Нерешённые</button>
+             <button class="btn-var-filter" data-filter="done">Прорешенные</button>
+         </div>
+     </div>
+
+     <div class="variants-legend">
+         <span class="legend-item"><i class="legend-dot dot-perfect"></i> без ошибок</span>
+         <span class="legend-item"><i class="legend-dot dot-partial"></i> есть ошибки</span>
+         <span class="legend-item"><i class="legend-dot dot-new"></i> не решался</span>
+     </div>
+
+     <div id="variants-grid" class="variants-grid"></div>
+     <div id="variants-pagination" class="variants-pagination"></div>
+
+     <button id="btn-back-to-3-from-variants">← К выбору предмета</button>
+    </section>
+
     <!-- СЛАЙД IV: Решение задачи -->
     <section id="slide-4" class="screen card hidden">
         <div class="task-nav">
@@ -77,9 +103,10 @@
             </div>
         </div>
 
+        <p id="variant-badge" class="variant-badge"></p>
         <h2 id="task-title">Задание ?</h2>
         <p id="task-topic">Тема: ?</p>
-        <p id="task-statement">Здесь будет условие задачи</p>
+        <div id="task-statement" class="task-statement">Здесь будет условие задачи</div>
         <div id="task-media" class="task-media hidden"></div>
         <div id="task-image-options" class="task-image-options hidden"></div>
 
@@ -116,6 +143,7 @@
         <div class="result-actions">
             <button id="btn-retry-mistakes" class="hidden">🔁 Ещё раз прорешать неправильно решённые задания (0)</button>
             <button id="btn-retry">Пройти ещё раз</button>
+            <button id="btn-result-variants">📋 К выбору вариантов</button>
             <button id="btn-result-subjects">← К выбору предмета</button>
         </div>
 
@@ -189,7 +217,7 @@
         };
     </script>
 
-    <script type="py" src="./main.py?v=4" config="./pyscript.toml?v=4"></script>
+    <script type="py" src="./main.py?v=5" config="./pyscript.toml?v=5"></script>
 
 </body>
 </html>

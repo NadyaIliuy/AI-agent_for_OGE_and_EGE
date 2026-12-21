@@ -1,6 +1,7 @@
 import asyncio
 import json
 import random
+import re
 from urllib.parse import quote
 from pyscript import document
 from pyscript.ffi import create_proxy
@@ -63,15 +64,11 @@ document.querySelector("#btn-new-oge").addEventListener("click", p_oge)
 document.querySelector("#btn-new-ege").addEventListener("click", p_ege)
 document.querySelector("#btn-back-to-2").addEventListener("click", p_back2)
 
-def load_tasks_db():
-    with open("data/tasks_oge_fipi.json", "r", encoding="utf-8") as f:
-        return json.load(f)
-
 TASKS_DB = {}
 TASKS_URL = "./data/tasks_oge_fipi.json"
 # Feature-флаг: False — только задачи с ключами ответа (для релиза школьникам);
 # True — включаем задачи с картинками даже без ключа (для проверки отображения картинок)
-INCLUDE_UNSOLVED_IMAGE_TASKS = False
+INCLUDE_UNSOLVED_IMAGE_TASKS = True
 
 def has_broken_inline_gif(task):
     """Отсекаем старые задачи ФИПИ, где формулы вырезаны из текста в innerimg*.gif."""
@@ -138,13 +135,52 @@ def go_to_task(index):
     document.querySelector("#btn-prev-task").disabled = (index == 0)
     document.querySelector("#btn-next-task").disabled = (index == total - 1)
 
-def start_variant(exam, subject):
+def start_variant(exam, subject, variant_id=None):
     global current_time_seconds
-    variant = TASKS_DB[exam][subject][0]
+    variants = TASKS_DB.get(exam, {}).get(subject, [])
+    if not variants:
+        alert("База заданий для этого предмета ещё не загружена.")
+        return
+
+    non_empty_variants = []
+    for v in variants:
+        ready = [t for t in v.get("tasks", []) if is_task_ready(t)]
+        if ready:
+            non_empty_variants.append((v, ready))
+
+    if not non_empty_variants:
+        alert("В базе пока нет готовых заданий с ответами для этого предмета.")
+        return
+
+    raw_variant, ready_tasks = None, None
+    if variant_id:
+        for v, ready in non_empty_variants:
+            if v.get("variant_id") == variant_id:
+                raw_variant, ready_tasks = v, ready
+                break
+    if raw_variant is None:
+        raw_variant, ready_tasks = random.choice(non_empty_variants)
+
+    prepared_tasks = []
+    for idx, task in enumerate(ready_tasks, start=1):
+        task_copy = dict(task)
+        task_copy["number"] = idx
+        prepared_tasks.append(task_copy)
+
+    state["mode"] = "variant"
     state["exam"] = exam
     state["subject"] = subject
-    state["variant"] = variant
+    state["variant"] = {
+        "variant_id": raw_variant.get("variant_id", f"{exam}-{subject}"),
+        "title": raw_variant.get("title", "Тренировочный вариант"),
+        "tasks": prepared_tasks,
+    }
     state["current_index"] = 0
+    state["answers"] = {}
+
+    badge = document.querySelector("#variant-badge")
+    if badge is not None:
+        badge.innerText = state["variant"]["title"]
 
     unlock_answers()
     current_time_seconds = TOTAL_TIME_SECONDS
@@ -160,7 +196,7 @@ def choose_subject(event):
 
     if subject in ACTIVE_SUBJECTS:
         notice.classList.add("hidden")
-        start_variant("oge", subject)
+        open_variant_picker("oge", subject)
     else:
         notice.innerText = f"Раздел «{button.innerText}» пока в разработке. Попробуйте Математику или Физику!"
         notice.classList.remove("hidden")
@@ -183,6 +219,10 @@ def reset_training(event=None):
 
     unlock_answers()
 
+    prev_mode = state.get("mode")
+    prev_exam = state.get("exam")
+    prev_subject = state.get("subject")
+
     state["mode"] = "variant"
     state["exam"] = None
     state["subject"] = None
@@ -191,7 +231,10 @@ def reset_training(event=None):
     state["answers"] = {}
 
     update_mistakes_buttons()
-    show_screen("slide-3")
+    if event is not None and event.currentTarget.id == "btn-back-to-3" and prev_mode == "variant" and prev_subject:
+        open_variant_picker(prev_exam or "oge", prev_subject, reset_page=False)
+    else:
+        show_screen("slide-3")
 
 p_back3 = create_proxy(reset_training)
 document.querySelector("#btn-back-to-3").addEventListener("click", p_back3)
@@ -212,6 +255,10 @@ document.querySelector("#btn-prev-task").addEventListener("click", p_prev)
 document.querySelector("#btn-next-task").addEventListener("click", p_next)
 
 state = {
+    "picker_exam": "oge",
+    "picker_subject": "math",
+    "picker_filter": "all",
+    "picker_page": 1,
     "mode": "variant",
     "exam": "oge",
     "subject": "math",
@@ -222,6 +269,180 @@ state = {
     "ai_task": None,
 }
 
+PROGRESS_STORAGE_KEY = "oge_variant_progress"
+VARIANTS_PER_PAGE = 25
+ 
+def load_variant_progress():
+    raw = localStorage.getItem(PROGRESS_STORAGE_KEY)
+    if not raw:
+        return {}
+    try:
+        return json.loads(raw)
+    except Exception:
+        return {}
+ 
+def save_variant_progress(progress):
+    localStorage.setItem(PROGRESS_STORAGE_KEY, json.dumps(progress, ensure_ascii=False))
+ 
+def get_ready_variants(exam, subject):
+    result = []
+    for idx, v in enumerate(TASKS_DB.get(exam, {}).get(subject, []), start=1):
+        ready = [t for t in v.get("tasks", []) if is_task_ready(t)]
+        if ready:
+            result.append({
+                "num": idx,
+                "variant_id": v.get("variant_id", f"{exam}-{subject}-{idx}"),
+                "title": v.get("title", f"Вариант {idx}"),
+                "ready_count": len(ready),
+                "graded_count": sum(1 for t in ready if str(t.get("answer_key", "")).strip()),
+            })
+    return result
+ 
+def render_variants_picker():
+    exam = state["picker_exam"]
+    subject = state["picker_subject"]
+    flt = state["picker_filter"]
+ 
+    all_vars = get_ready_variants(exam, subject)
+    progress = load_variant_progress()
+ 
+    perfect_cnt, partial_cnt, enriched = 0, 0, []
+    for item in all_vars:
+        pkey = f"{exam}:{subject}:{item['variant_id']}"
+        rec = progress.get(pkey)
+        status = rec.get("status") if rec else "new"
+        if status == "perfect":
+            perfect_cnt += 1
+        elif status == "partial":
+            partial_cnt += 1
+        enriched.append((item, status, rec))
+ 
+    exam_label = "ОГЭ" if exam == "oge" else "ЕГЭ"
+    document.querySelector("#variants-title").innerText = (
+        f"Выбор варианта: {get_subject_name(subject)} ({exam_label})"
+    )
+    document.querySelector("#variants-summary").innerText = (
+        f"Без ошибок: {perfect_cnt} • С ошибками: {partial_cnt} • Всего вариантов: {len(all_vars)}"
+    )
+ 
+    if flt == "todo":
+        filtered = [x for x in enriched if x[1] == "new"]
+    elif flt == "done":
+        filtered = [x for x in enriched if x[1] != "new"]
+    else:
+        filtered = enriched
+ 
+    total_pages = max(1, (len(filtered) + VARIANTS_PER_PAGE - 1) // VARIANTS_PER_PAGE)
+    page = min(max(1, state["picker_page"]), total_pages)
+    state["picker_page"] = page
+ 
+    start_i = (page - 1) * VARIANTS_PER_PAGE
+    page_items = filtered[start_i : start_i + VARIANTS_PER_PAGE]
+ 
+    grid = document.querySelector("#variants-grid")
+    grid.innerHTML = ""
+    if not page_items:
+        empty = document.createElement("p")
+        empty.innerText = "В этой категории пока нет вариантов."
+        grid.appendChild(empty)
+    else:
+        for item, status, rec in page_items:
+            btn = document.createElement("button")
+            btn.classList.add("btn-variant-card")
+            if status in ("perfect", "partial"):
+                btn.classList.add(f"status-{status}")
+            btn.setAttribute("data-variant-id", item["variant_id"])
+ 
+            label = document.createElement("span")
+            label.innerText = f"Вариант {item['num']}"
+            btn.appendChild(label)
+ 
+            sub = document.createElement("span")
+            sub.classList.add("variant-card-sub")
+            if rec:
+                sub.innerText = f"{rec.get('correct', 0)}/{rec.get('graded', 0)} ({rec.get('percent', 0)}%)"
+            else:
+                sub.innerText = f"{item['ready_count']} зад."
+            btn.appendChild(sub)
+            grid.appendChild(btn)
+ 
+    pag = document.querySelector("#variants-pagination")
+    pag.innerHTML = ""
+    if total_pages > 1:
+        for p in range(1, total_pages + 1):
+            pbtn = document.createElement("button")
+            pbtn.classList.add("btn-page")
+            if p == page:
+                pbtn.classList.add("active")
+            pbtn.setAttribute("data-page", str(p))
+            left = (p - 1) * VARIANTS_PER_PAGE + 1
+            right = min(p * VARIANTS_PER_PAGE, len(filtered))
+            pbtn.innerText = f"{left}–{right}"
+            pag.appendChild(pbtn)
+ 
+    for fbtn in document.querySelectorAll(".btn-var-filter"):
+        fbtn.classList.toggle("active", fbtn.getAttribute("data-filter") == flt)
+
+def open_variant_picker(exam, subject, reset_page=True):
+    state["picker_exam"] = exam
+    state["picker_subject"] = subject
+    if reset_page:
+        state["picker_filter"] = "all"
+        state["picker_page"] = 1
+    render_variants_picker()
+    show_screen("slide-3-2")
+
+def on_variant_card_click(event):
+    btn = event.target.closest(".btn-variant-card")
+    if not btn:
+        return
+    vid = btn.getAttribute("data-variant-id")
+    start_variant(state["picker_exam"], state["picker_subject"], variant_id=vid)
+
+def on_variant_page_click(event):
+    btn = event.target.closest(".btn-page")
+    if not btn:
+        return
+    state["picker_page"] = int(btn.getAttribute("data-page"))
+    render_variants_picker()
+
+def on_variant_filter_click(event):
+    btn = event.target.closest(".btn-var-filter")
+    if not btn:
+        return
+    state["picker_filter"] = btn.getAttribute("data-filter")
+    state["picker_page"] = 1
+    render_variants_picker()
+
+def on_random_variant_click(event):
+    start_variant(state["picker_exam"], state["picker_subject"], variant_id=None)
+
+def on_back_to_subjects_from_variants(event):
+    update_mistakes_buttons()
+    show_screen("slide-3")
+
+def on_result_to_variants(event):
+    subj = state.get("subject") or state.get("picker_subject")
+    exam = state.get("exam") or state.get("picker_exam") or "oge"
+    if subj:
+        open_variant_picker(exam, subj, reset_page=False)
+    else:
+        show_screen("slide-3")
+
+p_var_click = create_proxy(on_variant_card_click)
+p_var_page = create_proxy(on_variant_page_click)
+p_var_filter = create_proxy(on_variant_filter_click)
+p_var_rand = create_proxy(on_random_variant_click)
+p_var_back = create_proxy(on_back_to_subjects_from_variants)
+p_res_vars = create_proxy(on_result_to_variants)
+
+document.querySelector("#variants-grid").addEventListener("click", p_var_click)
+document.querySelector("#variants-pagination").addEventListener("click", p_var_page)
+for _fb in document.querySelectorAll(".btn-var-filter"):
+    _fb.addEventListener("click", p_var_filter)
+document.querySelector("#btn-random-variant").addEventListener("click", p_var_rand)
+document.querySelector("#btn-back-to-3-from-variants").addEventListener("click", p_var_back)
+document.querySelector("#btn-result-variants").addEventListener("click", p_res_vars)
 
 MISTAKES_STORAGE_KEY = "oge_saved_mistakes"
 
@@ -362,20 +583,142 @@ def _create_safe_img(src, alt_text):
         "this.style.display='none'; var d=document.createElement('div'); d.className='img-fallback'; d.innerText='⚠️ Изображение недоступно'; this.parentNode.appendChild(d);",
     )
     return img
+
+BARE_FIG_RE = re.compile(r"^(?:(?:рис\.?|рисунок)\s*\d+\s*\.?\s*(?:\|\s*)?)+$", re.IGNORECASE)
+BARE_NUM_OPT_RE = re.compile(r"^(?:[1-4]\)\s*)+$")
+BARE_ABC_OPT_RE = re.compile(r"^(?:[А-Г]\)\s*)+$")
+
+def split_table_cells(line):
+    """Разбивает строку по |, не разрезая формулы \\(...\\) и \\[...\\]."""
+    cells, buf = [], []
+    i, n = 0, len(line)
+    in_math = None
+    while i < n:
+        ch2 = line[i : i + 2]
+        if in_math is None and ch2 in (r"\(", r"\["):
+            in_math = r"\)" if ch2 == r"\(" else r"\]"
+            buf.append(ch2)
+            i += 2
+            continue
+        if in_math is not None and ch2 == in_math:
+            in_math = None
+            buf.append(ch2)
+            i += 2
+            continue
+        if in_math is None and line[i] == "|":
+            cells.append("".join(buf).strip())
+            buf = []
+            i += 1
+            continue
+        buf.append(line[i])
+        i += 1
+    cells.append("".join(buf).strip())
+    return cells
+
+def is_table_line(line, in_table=False):
+    if "|" not in line:
+        return False
+    cells = split_table_cells(line)
+    if len(cells) < 2:
+        return False
+    non_empty = sum(1 for c in cells if c)
+    if non_empty >= 2:
+        return True
+    return in_table and len(cells) >= 3 and non_empty >= 1
+
+def detect_option_labels(task, count):
+    st = str(task.get("statement", "")).replace("\xa0", " ")
+    if re.search(r"(?m)^\s*А\)\s*$", st) and re.search(r"(?m)^\s*Б\)\s*$", st):
+        letters = ["А", "Б", "В", "Г", "Д", "Е"]
+        return [letters[i] if i < len(letters) else str(i + 1) for i in range(count)]
+    return [str(i + 1) for i in range(count)]
+
+def clean_task_statement(raw_text, has_option_images=False):
+    text = str(raw_text or "").replace("\xa0", " ")
+    cleaned = []
+    for raw_ln in text.split("\n"):
+        s = raw_ln.strip()
+        if not s:
+            cleaned.append("")
+            continue
+        if BARE_FIG_RE.match(s):
+            continue
+        if s.endswith("|"):
+            parts = split_table_cells(s)
+            if len(parts) == 2 and not parts[1]:
+                s = parts[0].strip()
+        if has_option_images and (BARE_NUM_OPT_RE.match(s) or BARE_ABC_OPT_RE.match(s)):
+            continue
+        cleaned.append(s)
+
+    out = []
+    for idx, ln in enumerate(cleaned):
+        if has_option_images and ln.upper() == "ГРАФИКИ":
+            nxt = next((x for x in cleaned[idx + 1 :] if x), "")
+            if not nxt or nxt.startswith("В таблице") or nxt.upper() in ("КОЭФФИЦИЕНТЫ", "ФУНКЦИИ", "ФОРМУЛЫ"):
+                continue
+        out.append(ln)
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
+
+def render_task_statement(container, raw_text, has_option_images=False):
+    container.innerHTML = ""
+    text = clean_task_statement(raw_text, has_option_images=has_option_images)
+    lines = text.split("\n")
+
+    i, n = 0, len(lines)
+    while i < n:
+        ln = lines[i].strip()
+        if not ln:
+            i += 1
+            continue
+
+        if is_table_line(ln, in_table=False):
+            rows = []
+            while i < n and is_table_line(lines[i].strip(), in_table=True):
+                rows.append(split_table_cells(lines[i].strip()))
+                i += 1
+
+            wrap = document.createElement("div")
+            wrap.classList.add("task-table-wrap")
+            table = document.createElement("table")
+            table.classList.add("task-table")
+
+            max_cols = max(len(r) for r in rows)
+            first_is_header = len(rows) > 1 and not re.match(r"^\d+\)$", rows[0][0])
+
+            for r_idx, row in enumerate(rows):
+                tr = document.createElement("tr")
+                tag = "th" if (r_idx == 0 and first_is_header) else "td"
+                for c_idx in range(max_cols):
+                    cell = document.createElement(tag)
+                    cell.innerText = row[c_idx] if c_idx < len(row) else ""
+                    tr.appendChild(cell)
+                table.appendChild(tr)
+
+            wrap.appendChild(table)
+            container.appendChild(wrap)
+        else:
+            p = document.createElement("p")
+            p.innerText = ln
+            container.appendChild(p)
+            i += 1
+
+    if hasattr(window, "renderMath"):
+        window.renderMath(container)
  
 def render_task_images(task, saved_answer=""):
     media_el = document.querySelector("#task-media")
     options_el = document.querySelector("#task-image-options")
- 
+
     media_el.innerHTML = ""
     media_el.classList.remove("media-single", "media-grid")
     media_el.classList.add("hidden")
- 
+
     options_el.innerHTML = ""
     options_el.classList.add("hidden")
- 
+
     condition_images, option_images = extract_task_media(task)
- 
+
     # 1) Картинки к условию (1 или несколько)
     if condition_images:
         media_el.classList.add("media-single" if len(condition_images) == 1 else "media-grid")
@@ -385,61 +728,64 @@ def render_task_images(task, saved_answer=""):
             img = _create_safe_img(item["src"], item["caption"] or f"Рисунок {idx}")
             img.classList.add("zoomable-img")
             fig.appendChild(img)
- 
-            caption_text = item["caption"] or (f"Рисунок {idx}" if len(condition_images) > 1 else "")
-            if caption_text:
+
+            # Подпись ставим только если есть содержательный caption (без авто-дублей «Рисунок 1»)
+            if item["caption"]:
                 cap = document.createElement("figcaption")
-                cap.innerText = caption_text
+                cap.innerText = item["caption"]
                 fig.appendChild(cap)
- 
+
             media_el.appendChild(fig)
         media_el.classList.remove("hidden")
- 
+
     # 2) Картинки-варианты ответов
     if option_images:
         matching = is_matching_task(task)
         mode = "sequence" if matching else "single"
- 
+        auto_labels = detect_option_labels(task, len(option_images))
+
         hint = document.createElement("p")
         hint.classList.add("img-options-hint")
         if matching:
-            hint.innerText = "Варианты (клик — увеличить; введите последовательность цифр в поле ответа):"
+            hint.innerText = "Графики / варианты (клик — увеличить; введите последовательность цифр в поле ответа):"
         else:
             hint.innerText = "Выберите вариант ответа (клик по карточке подставит номер):"
         options_el.appendChild(hint)
- 
+
         grid = document.createElement("div")
         grid.classList.add("img-options-grid")
- 
-        for idx, item in enumerate(option_images, start=1):
-            label = item["label"] or str(idx)
+
+        for idx, item in enumerate(option_images):
+            label = item["label"] or auto_labels[idx]
             card = document.createElement("div")
             card.classList.add("img-option-card")
             card.setAttribute("data-option", label)
             card.setAttribute("data-mode", mode)
- 
+
             if not matching and saved_answer.strip() == label:
                 card.classList.add("selected")
- 
+
             badge = document.createElement("div")
             badge.classList.add("img-option-badge")
             badge.innerText = f"{label})" + (f" {item['caption']}" if item["caption"] else "")
             card.appendChild(badge)
- 
+
             img = _create_safe_img(item["src"], f"Вариант {label}")
             card.appendChild(img)
             grid.appendChild(card)
- 
+
         options_el.appendChild(grid)
         options_el.classList.remove("hidden")
+
+    return bool(option_images)
 
 def render_task(task):
     document.querySelector("#task-title").innerText = f"Задание {task['number']}"
     document.querySelector("#task-topic").innerText = f"Тема: {task['topic']}"
 
     key = f"{state['subject']}:{task['id']}"
-    saved = state["answers"].get(key, "")          # ← СНАЧАЛА получаем saved
-    render_task_images(task, saved)                # ← ПОТОМ передаём его в картинки!
+    saved = state["answers"].get(key, "")
+    has_option_images = render_task_images(task, saved)
 
     answer_input = document.querySelector("#answer-input")
     answer_input.value = saved
@@ -452,9 +798,7 @@ def render_task(task):
     document.querySelector("#save-result").innerText = ""
 
     statement_el = document.querySelector("#task-statement")
-    statement_el.innerText = task["statement"]
-    if hasattr(window, "renderMath"):
-        window.renderMath(statement_el)
+    render_task_statement(statement_el, task["statement"], has_option_images=has_option_images)
 
 def on_media_click(event):
     img = event.target.closest("img.zoomable-img")
@@ -677,6 +1021,19 @@ def finish_training(event=None):
  
     wrong_count = graded_total - correct_count
     percent = round(correct_count / graded_total * 100) if graded_total > 0 else 0
+
+    # Сохраняем статус прорешивания варианта (синий — без ошибок, фиолетовый — есть ошибки)
+    if state.get("mode") == "variant" and state.get("exam") and state.get("subject"):
+        progress = load_variant_progress()
+        pkey = f"{state['exam']}:{state['subject']}:{state['variant']['variant_id']}"
+        status = "perfect" if (graded_total > 0 and correct_count == graded_total) else "partial"
+        progress[pkey] = {
+            "status": status,
+            "correct": correct_count,
+            "graded": graded_total,
+            "percent": percent,
+        }
+        save_variant_progress(progress)
  
     document.querySelector("#result-percent").innerText = f"{percent}%"
     document.querySelector("#result-grade").innerText = get_grade_text(percent)
@@ -703,8 +1060,9 @@ def retry_variant(event=None):
         return
     if not state["exam"]:
         return
+    vid = state["variant"].get("variant_id") if state.get("variant") else None
     state["answers"] = {}
-    start_variant(state["exam"], state["subject"])
+    start_variant(state["exam"], state["subject"], variant_id=vid)
 
 p_back4 = create_proxy(retry_variant)
 document.querySelector("#btn-retry").addEventListener("click", p_back4)
@@ -735,6 +1093,10 @@ def start_mistakes_training(subject):
     }
     state["current_index"] = 0
     state["answers"] = {}
+
+    badge = document.querySelector("#variant-badge")
+    if badge is not None:
+        badge.innerText = state["variant"]["title"]
 
     unlock_answers()
     current_time_seconds = TOTAL_TIME_SECONDS
