@@ -29,7 +29,7 @@ style_subject_buttons()
 
 def show_exam_wip(event):
     notice = document.querySelector("#exam-notice")
-    notice.innerText = "Раздел «Прорешенные варианты» пока в разработке. Попробуйте «Новый вариант»!"
+    notice.innerText = "Раздел «Прорешенные варианты» пока в разработке. Попробуйте «Новый вариант ОГЭ»!"
     notice.classList.remove("hidden")
 
 p_wip = create_proxy(show_exam_wip)
@@ -57,11 +57,16 @@ def go_to_subject(event):
     show_screen("slide-3")
 
 p_oge = create_proxy(go_to_subject)
-p_ege = create_proxy(go_to_subject)
 p_back2 = create_proxy(go_to_exam)
 
+def show_ege_wip(event):
+    notice = document.querySelector("#exam-notice")
+    notice.innerText = "Раздел «Новый вариант ЕГЭ» пока в разработке. Попробуйте ОГЭ!"
+    notice.classList.remove("hidden")
+
+p_ege_wip = create_proxy(show_ege_wip)
 document.querySelector("#btn-new-oge").addEventListener("click", p_oge)
-document.querySelector("#btn-new-ege").addEventListener("click", p_ege)
+document.querySelector("#btn-new-ege").addEventListener("click", p_ege_wip)
 document.querySelector("#btn-back-to-2").addEventListener("click", p_back2)
 
 TASKS_DB = {}
