@@ -657,6 +657,78 @@ def clean_task_statement(raw_text, has_option_images=False):
         out.append(ln)
     return re.sub(r"\n{3,}", "\n\n", "\n".join(out)).strip()
 
+MATCHING_HEADER_PAIRS = [
+    ("ФИЗИЧЕСКИЕ ПОНЯТИЯ", "ПРИМЕРЫ"),
+    ("ФИЗИЧЕСКИЕ ВЕЛИЧИНЫ", "ПРИБОРЫ"),
+    ("ФИЗИЧЕСКИЕ ВЕЛИЧИНЫ", "ЕДИНИЦЫ (СИ)"),
+    ("ФИЗИЧЕСКИЕ ВЕЛИЧИНЫ", "ЕДИНИЦЫ"),
+    ("ФИЗИЧЕСКИЕ ВЕЛИЧИНЫ", "ОПРЕДЕЛЕНИЯ"),
+    ("ОПРЕДЕЛЕНИЯ", "ФИЗИЧЕСКИЕ ВЕЛИЧИНЫ"),
+    ("ТЕХНИЧЕСКИЕ УСТРОЙСТВА", "ФИЗИЧЕСКИЕ ЯВЛЕНИЯ"),
+    ("ТЕХНИЧЕСКИЕ УСТРОЙСТВА", "ФИЗИЧЕСКИЕ ЗАКОНОМЕРНОСТИ"),
+    ("ПОНЯТИЯ", "ОПРЕДЕЛЕНИЯ"),
+    ("ФИЗИЧЕСКАЯ ВЕЛИЧИНА", "ЯВЛЕНИЕ, СВОЙСТВО"),
+]
+
+def split_matching_header(line):
+    up = re.sub(r"\s+", " ", line.strip()).upper()
+    for left, right in MATCHING_HEADER_PAIRS:
+        if up == f"{left} {right}":
+            return left, right
+    return None
+
+def try_collect_matching_block(lines, start_idx):
+    n = len(lines)
+    i = start_idx
+    header = split_matching_header(lines[i])
+    if not header:
+        return None
+    i += 1
+    while i < n and not lines[i].strip():
+        i += 1
+
+    letters = []
+    j = i
+    while j < n:
+        s = lines[j].strip()
+        if not s:
+            j += 1
+            continue
+        if re.match(r"^[А-Е]\)\s+\S", s):
+            letters.append(s)
+            j += 1
+        elif letters and not re.match(r"^[1-9]\)\s+\S", s) and not s.startswith(("В таблице", "Ответ", "Запишите")):
+            letters[-1] += " " + s
+            j += 1
+        else:
+            break
+
+    if len(letters) < 2:
+        return None
+
+    nums = []
+    saw_blank = False
+    while j < n:
+        s = lines[j].strip()
+        if not s:
+            saw_blank = True
+            j += 1
+            continue
+        if re.match(r"^[1-9]\)\s+\S", s):
+            nums.append(s)
+            saw_blank = False
+            j += 1
+        elif nums and not saw_blank and not s.startswith(("В таблице", "Ответ", "Запишите")):
+            nums[-1] += " " + s
+            j += 1
+        else:
+            break
+
+    if len(nums) < 2:
+        return None
+
+    return (header[0], header[1], letters, nums, j)
+
 def render_task_statement(container, raw_text, has_option_images=False):
     container.innerHTML = ""
     text = clean_task_statement(raw_text, has_option_images=has_option_images)
@@ -669,7 +741,35 @@ def render_task_statement(container, raw_text, has_option_images=False):
             i += 1
             continue
 
-        if is_table_line(ln, in_table=False):
+        match_block = try_collect_matching_block(lines, i)
+        if match_block:
+            left_h, right_h, letters, nums, next_i = match_block
+            wrap = document.createElement("div")
+            wrap.classList.add("task-table-wrap")
+            table = document.createElement("table")
+            table.classList.add("task-table", "matching-table")
+
+            tr_h = document.createElement("tr")
+            for h_text in (left_h, right_h):
+                th = document.createElement("th")
+                th.innerText = h_text
+                tr_h.appendChild(th)
+            table.appendChild(tr_h)
+
+            for row_i in range(max(len(letters), len(nums))):
+                tr = document.createElement("tr")
+                td_l = document.createElement("td")
+                td_l.innerText = letters[row_i] if row_i < len(letters) else ""
+                td_r = document.createElement("td")
+                td_r.innerText = nums[row_i] if row_i < len(nums) else ""
+                tr.appendChild(td_l)
+                tr.appendChild(td_r)
+                table.appendChild(tr)
+
+            wrap.appendChild(table)
+            container.appendChild(wrap)
+            i = next_i
+        elif is_table_line(ln, in_table=False):
             rows = []
             while i < n and is_table_line(lines[i].strip(), in_table=True):
                 rows.append(split_table_cells(lines[i].strip()))

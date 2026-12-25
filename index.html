@@ -25,6 +25,8 @@
         <p>Добро пожаловать!</p>
         <button id="btn-start">Начать</button>
         <p id="py-status">Загружаем Python...</p>
+        <button id="btn-a11y" class="btn-a11y" type="button" aria-pressed="false" title="Включить режим для слабовидящих">
+        👁 Для слабовидящих</button>
         <a id="btn-feedback" class="feedback-link" href="https://forms.gle/bkappvyZwBeBsgdX7" target="_blank">
         💬 Оставить отзыв / сообщить об ошибке
         </a>
@@ -208,6 +210,26 @@
             document.getElementById("slide-6").classList.remove("hidden");
             document.getElementById("ai-status").innerText = "⏳ Загружаем тренажёр и готовим задание...";
         }
+
+        // Режим для слабовидящих (сохраняется в localStorage)
+        (function() {
+            const btn = document.getElementById("btn-a11y");
+            function applyA11y(enabled) {
+             document.body.classList.toggle("a11y-mode", enabled);
+                if (btn) {
+                    btn.setAttribute("aria-pressed", enabled ? "true" : "false");
+                    btn.innerText = enabled ? "👁 Обычная версия" : "👁 Для слабовидящих";
+                }
+            }
+            applyA11y(localStorage.getItem("oge_a11y_mode") === "1");
+            if (btn) {
+                btn.addEventListener("click", function() {
+                    const next = !document.body.classList.contains("a11y-mode");
+                    localStorage.setItem("oge_a11y_mode", next ? "1" : "0");
+                    applyA11y(next);
+                });
+            }
+            })();
 
         // Мост JS <-> Python: превращает \(x^2\) в красивые формулы
         window.openLightbox = function(src) {

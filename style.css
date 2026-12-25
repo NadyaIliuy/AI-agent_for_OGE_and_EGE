@@ -803,6 +803,57 @@ button.btn-inactive:hover {
 #btn-report-cancel { background: #d1d5db; color: #1f2937; }
 #btn-report-cancel:hover { background: #afb7c4; }
 
+/* --- МОДУЛЬ 2: Двухколоночная таблица соответствия --- */
+.task-table.matching-table td {
+    text-align: left;
+    vertical-align: top;
+}
+
+/* --- МОДУЛЬ 3: Кнопка и режим для слабовидящих --- */
+.btn-a11y {
+    position: fixed;
+    top: 12px;
+    right: 14px;
+    z-index: 9000;
+    margin: 0;
+    background: #1e293b;
+    color: #ffffff;
+    font-size: 13px;
+    padding: 8px 12px;
+    border-radius: 999px;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
+}
+.btn-a11y:hover { background: #0f172a; }
+
+body.a11y-mode {
+    background-color: #ffffff;
+    color: #000000;
+    font-size: 20px;
+}
+body.a11y-mode .card,
+body.a11y-mode #slide-3-2.card,
+body.a11y-mode #slide-4.card,
+body.a11y-mode #slide-5.card {
+    max-width: 880px;
+    border: 3px solid #000000;
+    box-shadow: none;
+}
+body.a11y-mode h1,
+body.a11y-mode h2 { font-size: 28px; color: #000000; }
+body.a11y-mode #task-statement,
+body.a11y-mode .task-statement { font-size: 21px; line-height: 1.75; color: #000000; }
+body.a11y-mode .task-table { font-size: 19px; }
+body.a11y-mode .task-table th,
+body.a11y-mode .task-table td { border: 2px solid #000000; color: #000000; padding: 10px 12px; }
+body.a11y-mode button { font-size: 19px; padding: 14px 20px; border: 2px solid #000000; }
+body.a11y-mode #answer-input,
+body.a11y-mode #answer-textarea,
+body.a11y-mode #ai-answer-input { font-size: 21px; padding: 12px 16px; border: 2px solid #000000; }
+body.a11y-mode .task-figure img { max-height: 440px; }
+body.a11y-mode .img-option-card img { max-height: 280px; }
+body.a11y-mode :focus-visible { outline: 4px solid #1e40af; outline-offset: 2px; }
+body.a11y-mode .btn-a11y { background: #000000; color: #ffffff; border: 2px solid #ffffff; }
+
 .hidden {
     display: none;
 }
