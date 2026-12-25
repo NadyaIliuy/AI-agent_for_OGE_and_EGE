@@ -27,15 +27,6 @@ def style_subject_buttons():
 
 style_subject_buttons()
 
-def show_exam_wip(event):
-    notice = document.querySelector("#exam-notice")
-    notice.innerText = "Раздел «Прорешенные варианты» пока в разработке. Попробуйте «Новый вариант ОГЭ»!"
-    notice.classList.remove("hidden")
-
-p_wip = create_proxy(show_exam_wip)
-document.querySelector("#btn-solved-oge").addEventListener("click", p_wip)
-document.querySelector("#btn-solved-ege").addEventListener("click", p_wip)
-
 def show_screen(screen_id):
     for section in document.querySelectorAll(".screen"):
         section.classList.add("hidden")
