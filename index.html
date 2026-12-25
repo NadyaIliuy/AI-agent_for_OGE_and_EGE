@@ -116,6 +116,7 @@
         <p id="save-result" class="result-message"></p>
 
         <button id="btn-back-to-3">← Назад на предыдущий слайд</button>
+        <button id="btn-report-task" class="btn-report" type="button">🚩 Сообщить об ошибке</button>
         <button id="btn-finish-training">Закончить тренировку</button>
     </section>
 
@@ -175,6 +176,27 @@
     </section>
 
     <!-- Увеличение картинки по клику -->
+     <!-- Модальное окно «Сообщить об ошибке» -->
+    <div id="report-modal" class="report-modal hidden">
+    <div class="report-modal-card">
+        <h3>🚩 Сообщить об ошибке в задании</h3>
+        <p id="report-task-meta" class="report-task-meta"></p>
+        <label class="report-label" for="report-reason">Что не так?</label>
+        <select id="report-reason">
+            <option value="Неверный ответ в системе">Неверный ответ в системе</option>
+            <option value="Ошибка в тексте или таблице">Ошибка в тексте или таблице</option>
+            <option value="Проблема с картинкой">Проблема с картинкой</option>
+            <option value="Другое">Другое</option>
+        </select>
+        <label class="report-label" for="report-comment">Комментарий (необязательно):</label>
+        <textarea id="report-comment" rows="3" placeholder="Напишите, какой ответ считаете верным или что отображается криво..."></textarea>
+        <p id="report-status" class="report-status"></p>
+        <div class="report-actions">
+            <button id="btn-report-send" type="button">Отправить</button>
+            <button id="btn-report-cancel" type="button">Отмена</button>
+        </div>
+    </div>
+    </div>
     <div id="img-lightbox" class="img-lightbox hidden">
         <img id="img-lightbox-pic" src="" alt="Увеличенный рисунок" />
         <p class="img-lightbox-hint">Нажмите в любом месте, чтобы закрыть</p>

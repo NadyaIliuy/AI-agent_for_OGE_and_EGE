@@ -9,6 +9,7 @@ from pyodide.http import pyfetch
 from js import alert, setInterval, clearInterval, localStorage, window, URLSearchParams
 
 AI_PROXY_URL = "https://functions.yandexcloud.net/d4ee8ne46cmnu488t81d"
+REPORT_API_URL = "https://functions.yandexcloud.net/d4ep5jkmai4qrthrhcjd"
 
 ACTIVE_SUBJECTS = {
     "math": "Математика",
@@ -1009,6 +1010,15 @@ def finish_training(event=None):
             btn_ai.setAttribute("data-mistake-key", m_key)
             btn_ai.innerText = "✨ Тренировать подобное"
             item.appendChild(btn_ai)
+
+        btn_rep = document.createElement("button")
+        btn_rep.classList.add("btn-report", "btn-report-inline")
+        btn_rep.setAttribute("data-rep-task-id", str(task.get("id", "")))
+        btn_rep.setAttribute("data-rep-topic", str(task.get("topic", "")))
+        btn_rep.setAttribute("data-rep-sys", right_ans)
+        btn_rep.setAttribute("data-rep-usr", shown_user_ans)
+        btn_rep.innerText = "🚩 Ошибка в задании"
+        item.appendChild(btn_rep)
  
         details.appendChild(item)
  
@@ -1329,3 +1339,85 @@ if params.get("mode") == "ai":
         document.querySelector("#ai-status").innerText = "Эта ошибка уже отработана и убрана из списка ошибок ✅"
 else:
     asyncio.ensure_future(init_tasks_db())
+
+# --- МОДУЛЬ 1: Отправка репорта об ошибке в Yandex Cloud ---
+report_draft = {}
+
+def open_report_modal(task_id, topic, system_ans="", user_ans=""):
+    report_draft.clear()
+    report_draft.update({
+        "subject": state.get("subject") or "",
+        "variant_id": (state.get("variant") or {}).get("variant_id", ""),
+        "task_id": str(task_id),
+        "topic": str(topic),
+        "system_answer": str(system_ans),
+        "user_answer": str(user_ans),
+    })
+    document.querySelector("#report-task-meta").innerText = f"Задание {task_id} • {topic}"
+    document.querySelector("#report-comment").value = ""
+    document.querySelector("#report-status").innerText = ""
+    document.querySelector("#btn-report-send").disabled = False
+    document.querySelector("#report-modal").classList.remove("hidden")
+
+def close_report_modal(event=None):
+    document.querySelector("#report-modal").classList.add("hidden")
+
+def on_report_current_task(event):
+    if not state.get("variant"):
+        return
+    task = state["variant"]["tasks"][state["current_index"]]
+    key = f"{state['subject']}:{task['id']}"
+    open_report_modal(
+        task["id"],
+        task.get("topic", ""),
+        task.get("answer_key", ""),
+        state["answers"].get(key, ""),
+    )
+
+def on_report_result_click(event):
+    btn = event.target.closest(".btn-report-inline")
+    if not btn:
+        return
+    open_report_modal(
+        btn.getAttribute("data-rep-task-id"),
+        btn.getAttribute("data-rep-topic"),
+        btn.getAttribute("data-rep-sys"),
+        btn.getAttribute("data-rep-usr"),
+    )
+
+async def send_error_report():
+    btn = document.querySelector("#btn-report-send")
+    status = document.querySelector("#report-status")
+    btn.disabled = True
+    status.innerText = "⏳ Отправляем..."
+    payload = dict(report_draft)
+    payload["reason"] = document.querySelector("#report-reason").value
+    payload["comment"] = document.querySelector("#report-comment").value.strip()
+    try:
+        resp = await pyfetch(
+            REPORT_API_URL,
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps(payload, ensure_ascii=False),
+        )
+        data = await resp.json()
+        if not data.get("ok"):
+            raise RuntimeError(data.get("error") or "Ошибка сервера")
+        status.innerText = "✅ Спасибо! Сообщение об ошибке отправлено."
+        window.setTimeout("document.getElementById('report-modal').classList.add('hidden');", 1200)
+    except Exception as e:
+        status.innerText = f"❌ Не удалось отправить: {e}"
+        btn.disabled = False
+
+def on_report_send_click(event):
+    asyncio.ensure_future(send_error_report())
+
+p_rep_cur = create_proxy(on_report_current_task)
+p_rep_res = create_proxy(on_report_result_click)
+p_rep_send = create_proxy(on_report_send_click)
+p_rep_cancel = create_proxy(close_report_modal)
+
+document.querySelector("#btn-report-task").addEventListener("click", p_rep_cur)
+document.querySelector("#result-details").addEventListener("click", p_rep_res)
+document.querySelector("#btn-report-send").addEventListener("click", p_rep_send)
+document.querySelector("#btn-report-cancel").addEventListener("click", p_rep_cancel)
