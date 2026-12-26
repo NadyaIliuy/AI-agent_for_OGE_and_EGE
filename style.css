@@ -949,7 +949,11 @@ body.a11y-mode #slide-5.card {
 body.a11y-mode h1,
 body.a11y-mode h2 { font-size: 28px; color: #000000; }
 body.a11y-mode #task-statement,
-body.a11y-mode .task-statement { font-size: 21px; line-height: 1.75; color: #000000; }
+body.a11y-mode .task-statement {
+    font-size: 24px;
+    line-height: 1.8;
+    color: #000000;
+}
 body.a11y-mode .task-table { font-size: 19px; }
 body.a11y-mode .task-table th,
 body.a11y-mode .task-table td { border: 2px solid #000000; color: #000000; padding: 10px 12px; }
@@ -961,6 +965,127 @@ body.a11y-mode .task-figure img { max-height: 440px; }
 body.a11y-mode .img-option-card img { max-height: 280px; }
 body.a11y-mode :focus-visible { outline: 4px solid #1e40af; outline-offset: 2px; }
 body.a11y-mode .btn-a11y { background: #000000; color: #ffffff; border: 2px solid #ffffff; }
+
+/* Подсказки над картинками — по центру, всегда на отдельной строке сверху */
+#task-media .img-options-hint,
+#task-image-options .img-options-hint {
+    grid-column: 1 / -1;
+    width: 100%;
+    flex-basis: 100%;
+    text-align: center;
+    display: block;
+    margin-bottom: 8px;
+}
+
+/* Картинки задания и варианты — по центру при любом количестве */
+#task-media.media-grid,
+#task-media.media-single,
+#task-image-options .img-options-grid {
+    display: flex !important;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 16px;
+}
+
+/* Подсказки над картинками — крупнее в режиме для слабовидящих, цвет как обычно */
+body.a11y-mode .img-options-hint {
+    font-size: 20px !important;
+    color: #4f5c6e;
+}
+
+/* Кнопки и заголовок ошибок по предметам — крупнее в режиме для слабовидящих */
+.a11y-mode .mistakes-by-subject-title {
+    font-size: 22px !important;
+}
+
+.a11y-mode .btn-subject-mistakes {
+    font-size: 1.3em !important;
+    padding: 0.7em 1.5em;
+}
+
+/* «Сообщить об ошибке» — всё, что с ней связано, в режиме для слабовидящих */
+
+/* 2) Модальное окно репорта целиком */
+.a11y-mode #report-modal {
+  font-size: 20px;
+}
+
+/* 3) Тексты внутри окна: мета задания и статус отправки */
+.a11y-mode #report-task-meta,
+.a11y-mode #report-status {
+  font-size: 20px !important;
+}
+
+/* 4) Поля формы: выпадающий список причины и комментарий */
+.a11y-mode #report-reason,
+.a11y-mode #report-comment {
+  font-size: 19px !important;
+}
+
+/* 5) Кнопки «Отправить» и «Отмена» внутри окна */
+.a11y-mode #btn-report-send,
+.a11y-mode #btn-report-cancel {
+  font-size: 1.3em !important;
+  padding: 0.7em 1.5em;
+}
+
+/* 1) Чёрная обводка всего окна */
+.a11y-mode #report-modal {
+  border: 3px solid #000000;
+}
+
+/* 2) Подписи полей: «Что не так?» и «Комментарий (необязательно):» */
+.a11y-mode #report-modal label {
+  font-size: 16px !important;
+  color: #4f5c6e;
+  font-weight: 600;
+}
+
+/* Кнопки «Отправить» и «Отмена» — по центру окна репорта */
+.a11y-mode .report-actions {
+    justify-content: center;
+}
+
+/* Пояснение в разборе ошибок — крупнее в режиме для слабовидящих */
+.a11y-mode .result-explanation {
+  font-size: 19px !important;
+  line-height: 1.5;
+}
+
+/* Заголовок задания и строка ответа в разборе ошибок — крупнее в режиме для слабовидящих */
+.a11y-mode div:has(> .result-explanation) :not(button):not(button *):not(img):not(.result-explanation):not(.result-explanation *) {
+  font-size: 19px !important;
+}
+
+.a11y-mode .summary-label,
+.a11y-mode .result-grade {
+    font-size: 20px !important;
+    line-height: 1.4;
+}
+
+.a11y-mode .summary-big {
+    font-size: 42px !important;
+    line-height: 1.3;
+}
+
+.a11y-mode .summary-label {
+    font-size: 22px !important;
+    line-height: 1.4;
+}
+.a11y-mode .stat-line,
+.a11y-mode .result-grade,
+.a11y-mode .stat-line.stat-ok,
+.a11y-mode .stat-line.stat-err {
+    font-size: 20px !important;
+    line-height: 1.4;
+}
+
+.a11y-mode #exam-notice,
+.a11y-mode #subject-notice {
+    font-size: 24px !important;
+    line-height: 1.4;
+}
 
 .hidden {
     display: none;

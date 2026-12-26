@@ -33,6 +33,11 @@ def show_screen(screen_id):
         section.classList.add("hidden")
     document.querySelector(f"#{screen_id}").classList.remove("hidden")
 
+    for notice_id in ("#exam-notice", "#subject-notice"):
+        notice = document.querySelector(notice_id)
+        if notice is not None:
+            notice.classList.add("hidden")
+
 def go_to_exam(event):
     show_screen("slide-2-1")
 
@@ -827,7 +832,12 @@ def render_task_images(task, saved_answer=""):
     condition_images, option_images = extract_task_media(task)
 
     # 1) Картинки к условию (1 или несколько)
+        # 1) Картинки к условию (1 или несколько)
     if condition_images:
+        hint = document.createElement("p")
+        hint.classList.add("img-options-hint")
+        hint.innerText = "Картинка/и к заданию (клик — увеличить):"
+        media_el.appendChild(hint)
         media_el.classList.add("media-single" if len(condition_images) == 1 else "media-grid")
         for idx, item in enumerate(condition_images, start=1):
             fig = document.createElement("figure")
@@ -856,7 +866,7 @@ def render_task_images(task, saved_answer=""):
         if matching:
             hint.innerText = "Графики / варианты (клик — увеличить; введите последовательность цифр в поле ответа):"
         else:
-            hint.innerText = "Выберите вариант ответа (клик по карточке подставит номер):"
+            hint.innerText = "Варианты ответа (клик — увеличить; номер впишите в поле ответа)::"
         options_el.appendChild(hint)
 
         grid = document.createElement("div")
@@ -917,22 +927,9 @@ def on_image_option_click(event):
     if not card:
         return
 
-    mode = card.getAttribute("data-mode")
-    if mode != "single":
-        img = card.querySelector("img")
-        if img and hasattr(window, "openLightbox"):
-            window.openLightbox(img.src)
-        return
-
-    answer_input = document.querySelector("#answer-input")
-    if answer_input.disabled:
-        return
-
-    label = card.getAttribute("data-option")
-    answer_input.value = label
-    for el in document.querySelectorAll("#task-image-options .img-option-card"):
-        el.classList.remove("selected")
-    card.classList.add("selected")
+    img = card.querySelector("img")
+    if img and hasattr(window, "openLightbox"):
+        window.openLightbox(img.src)
 
 p_media_click = create_proxy(on_media_click)
 p_opt_click = create_proxy(on_image_option_click)
