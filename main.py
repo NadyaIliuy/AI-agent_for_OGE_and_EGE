@@ -581,7 +581,17 @@ def _create_safe_img(src, alt_text):
     )
     return img
 
-BARE_FIG_RE = re.compile(r"^(?:(?:рис\.?|рисунок)\s*\d+\s*\.?\s*(?:\|\s*)?)+$", re.IGNORECASE)
+BARE_FIG_RE = re.compile(
+    r"^(?:(?:рис\.?|рисун\w+|сосуд\w*)\s*\d*\s*(?:[.,;:]|\bи\b)?\s*(?:\|\s*)?)+\s*$",
+    re.IGNORECASE,
+)
+
+FIG_WORD_RE = re.compile(
+    r"\b(?:рис(?:унок|унка|унке|унком|унки|унков)?\.?|рис\.)\s*(?:\d+)?"
+    r"|\bсосуд\w*\s+\d+",
+    re.IGNORECASE,
+)
+
 BARE_NUM_OPT_RE = re.compile(r"^(?:[1-4]\)\s*)+$")
 BARE_ABC_OPT_RE = re.compile(r"^(?:[А-Г]\)\s*)+$")
 
@@ -638,7 +648,7 @@ def clean_task_statement(raw_text, has_option_images=False):
         if not s:
             cleaned.append("")
             continue
-        if BARE_FIG_RE.match(s):
+        if BARE_FIG_RE.match(s) or FIG_WORD_RE.search(s):
             continue
         if s.endswith("|"):
             parts = split_table_cells(s)
@@ -1247,6 +1257,20 @@ def clean_ai_json(raw_text):
         text = text[start : end + 1]
     return json.loads(text, strict=False)
 
+def parse_ai_reply(raw_text):
+    """Отделяет JSON от SVG-блока между маркерами SVG_START ... SVG_END."""
+    text = str(raw_text or "").strip()
+    svg = ""
+    if "SVG_START" in text:
+        s = text.find("SVG_START") + len("SVG_START")
+        e = text.find("SVG_END", s)
+        if e != -1:
+            svg = text[s:e].strip()
+        text = text[:text.find("SVG_START")].strip()
+    data = clean_ai_json(text)
+    data["image_svg"] = svg
+    return data
+
 def remove_mistakes_by_topic(subject, topic):
     """Удаляет из списка ошибок ВСЕ задания с таким же предметом и темой."""
     mistakes = load_mistakes()
@@ -1281,13 +1305,33 @@ async def generate_similar_task(source_entry):
     show_screen("slide-6")
 
     prompt = (
-    "Ты опытный преподаватель ОГЭ. Составь ОДНУ новую задачу по аналогии с примером ниже. Если исходная задача ссылается на рисунок или график, составь аналогичную чисто текстовую задачу без рисунка."
+    "Ты опытный преподаватель ОГЭ. Составь ОДНУ новую задачу по аналогии с примером ниже. "
     "(измени числа, сюжет или формулировку, но сохрани тот же уровень сложности и тему). "
     "Обязательно перепроверь свои вычисления. "
-    "Верни ТОЛЬКО валидный JSON без лишнего текста со следующими полями: "
+
+    "Если исходная задача содержит рисунок или график — об этом говорят фразы в условии: "
+    "«на рисунке», «на графике», «на рисунке изображено», «изображён график» и тому подобное — "
+    "ты ОБЯЗАН нарисовать аналогичный рисунок к НОВОЙ задаче. Ты обязан это делать, если задача "
+    "о числах на координатной прямой, графиках функций, геометрических фигурах, схемах механизмов "
+    "или физическом оборудовании. Пустой рисунок в таких случаях запрещён. "
+
+    "Рисунок верни так: после JSON на новой строке напиши маркер SVG_START, затем сам SVG-код, "
+    "затем маркер SVG_END. Правила SVG-кода: начинается с <svg и заканчивается </svg>; "
+    "внутри только теги svg, g, line, text, circle, rect, path, polyline, polygon, tspan; "
+    "обязателен атрибут viewBox='0 0 400 300'; подписи на русском языке, font-size 16 и больше, "
+    "font-family='Arial'; линии толщиной 2 и больше; без внешних ссылок, стилей, скриптов и "
+    "атрибутов on...; внутри SVG используй только одинарные кавычки '; знаки < и > внутри подписей "
+    "записывай как &lt; и &gt;; весь SVG-код верни одной строкой без переносов. "
+
+    "Если рисунок в исходной задаче не требуется и нарисовать его для новой задачи невозможно, "
+    "напиши SVG_START и SVG_END подряд без кода между ними. "
+
+    "Сам ответ оформи так: сначала ТОЛЬКО валидный JSON без лишнего текста со следующими полями: "
     "topic, statement, answer_key (строка с коротким ответом), explanation (краткое решение). "
-    "Внутри текстов не используй двойные кавычки \" (заменяй на «ёлочки»), переносы строк и LaTeX."
+    "Внутри текстов не используй двойные кавычки \" (заменяй на «ёлочки»), переносы строк и LaTeX. "
+    "После JSON — блок с рисунком, описанный выше."
     )
+
 
     sample_task = {
         "topic": source_task.get("topic", ""),
@@ -1308,7 +1352,7 @@ async def generate_similar_task(source_entry):
         if not data.get("ok"):
             raise RuntimeError(data.get("error") or "Неизвестная ошибка прокси")
 
-        ai_task = clean_ai_json(data["reply"])
+        ai_task = parse_ai_reply(data["reply"])
         if "statement" not in ai_task or "answer_key" not in ai_task:
             raise ValueError("В ответе ИИ не хватает полей statement или answer_key")
 

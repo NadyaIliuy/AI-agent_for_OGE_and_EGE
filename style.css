@@ -40,13 +40,14 @@ button {
 #btn-back-to-1,
 #btn-back-to-2,
 #btn-back-to-3 {
-    background: #d1d5db;
+    background: #afb7c4;
+    color: #1f2937;
 }
 
 #btn-back-to-1:hover,
 #btn-back-to-2:hover,
 #btn-back-to-3:hover {
-    background: #afb7c4; 
+    background: #8a919c; 
 }
 
 button:hover {
@@ -395,7 +396,7 @@ button.btn-inactive:hover {
 
 .subject-legend {
     font-size: 13px;
-    color: #64748b;
+    color: #4f5c6e;
     margin: 4px 0 14px;
 }
 
@@ -644,7 +645,7 @@ button.btn-inactive:hover {
 .variants-summary {
     margin: 4px 0 14px;
     font-size: 14px;
-    color: #475569;
+    color: #4f5c6e;
 }
 
 .variants-toolbar {
@@ -811,7 +812,7 @@ button.btn-inactive:hover {
 
 /* --- МОДУЛЬ 3: Кнопка и режим для слабовидящих --- */
 .btn-a11y {
-    position: fixed;
+    position: static;
     top: 12px;
     right: 14px;
     z-index: 9000;
@@ -825,9 +826,116 @@ button.btn-inactive:hover {
 }
 .btn-a11y:hover { background: #0f172a; }
 
+/* Слайд 1: кнопка режима — отдельной строкой над ссылкой на отзыв */
+#slide-1 .btn-a11y {
+    display: block;
+    width: fit-content;
+    margin: 0 auto 14px;   /* по центру, снизу зазор до ссылки */
+}
+
+#slide-1 .feedback-link {
+    display: block;
+    clear: both;           /* ссылка гарантированно на строке ниже */
+}
+
 body.a11y-mode {
     background-color: #ffffff;
     color: #000000;
+    font-size: 20px;
+}
+.a11y-mode .subject-legend {
+    font-size: 1.2em;
+    color: #4f5c6e;
+    margin: 4px 0 14px;
+}
+
+.a11y-mode .variants-summary {
+    font-size: 1.0em;
+    color: #4f5c6e;
+}
+
+.a11y-mode .variants-legend,
+.a11y-mode .variants-legend .legend-item {
+    font-size: 1.0em !important;
+    color: #4f5c6e !important;
+}
+
+.a11y-mode .variant-card-sub {
+    font-size: 0.8em !important;
+    color: #4f5c6e !important;
+}
+
+.a11y-mode h2 {
+    font-size: 2.0em !important;
+}
+
+.a11y-mode h1 {
+    font-size: 2.0em !important;
+}
+
+.a11y-mode #slide-1 p {
+    font-size: 1.5em !important;
+}
+
+.a11y-mode .feedback-link {
+    font-size: 1.5em !important;
+}
+
+.a11y-mode #btn-start {
+    font-size: 1.2em !important;
+    padding: 0.7em 1.5em;
+}
+
+.a11y-mode #btn-new-oge,
+.a11y-mode #btn-new-ege {
+    font-size: 1.2em !important;
+}
+
+.a11y-mode .btn-subject {
+    font-size: 1.2em !important;
+    padding: 0.7em 1.5em;
+}
+
+.a11y-mode .btn-subject:not(.btn-inactive) {
+    font-size: 1.3em !important;
+}
+
+.a11y-mode #btn-back-to-1,
+.a11y-mode #btn-back-to-2,
+.a11y-mode #btn-back-to-3,
+.a11y-mode #btn-back-to-3-from-variants {
+    background-color: #afb7c4 !important; /* базовый серый цвет */
+    color: #1f2937 !important; /* темный текст */
+    border-color: #000000 !important; /* цвет бордера */
+    transition: background-color 0.3s;
+}
+
+.a11y-mode #btn-back-to-1:hover,
+.a11y-mode #btn-back-to-2:hover,
+.a11y-mode #btn-back-to-3:hover,
+.a11y-mode #btn-back-to-3-from-variants:hover {
+    background-color: #8a919c !important; /* цвет при наведении из обычной версии */
+}
+
+/* Увеличение размера таймера */
+.a11y-mode #timer-wrapper {
+    font-size: 26px !important;
+    padding: 8px 18px !important;
+}
+
+/* Если нужно увеличить сам блок с таймером */
+.a11y-mode #timer-display {
+    font-size: 24px !important;
+}
+
+.a11y-mode #variant-badge {
+    font-size: 20px !important;
+}
+
+.a11y-mode #task-counter {
+    min-width: 60px;      
+    text-align: center;
+    line-height: 1;
     font-size: 20px;
 }
 body.a11y-mode .card,

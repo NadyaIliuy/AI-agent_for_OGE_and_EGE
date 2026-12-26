@@ -24,11 +24,11 @@
         <h1>Тренажёр для подготовки к ОГЭ и ЕГЭ</h1>
         <p>Добро пожаловать!</p>
         <button id="btn-start">Начать</button>
-        <p id="py-status">Загружаем Python...</p>
+        <p id="py-status">Подождите, мы загружаем задания...</p>
         <button id="btn-a11y" class="btn-a11y" type="button" aria-pressed="false" title="Включить режим для слабовидящих">
-        👁 Для слабовидящих</button>
+        👁 Версия для слабовидящих</button>
         <a id="btn-feedback" class="feedback-link" href="https://forms.gle/bkappvyZwBeBsgdX7" target="_blank">
-        💬 Оставить отзыв / сообщить об ошибке
+        💬 Оставить отзыв/предложить идею для улучшения
         </a>
     </section>
 
@@ -147,7 +147,7 @@
             <button id="btn-result-variants">📋 К выбору вариантов</button>
             <button id="btn-result-subjects">← К выбору предмета</button>
         </div>
-
+        
         <div id="result-details" class="result-details"></div>
 
     </section>
@@ -175,6 +175,7 @@
             <button id="btn-ai-another" class="hidden">🔄 Решить ещё подобное</button>
             <button id="btn-ai-close">Закрыть вкладку</button>
         </div>
+
     </section>
 
     <!-- Увеличение картинки по клику -->
@@ -211,25 +212,25 @@
             document.getElementById("ai-status").innerText = "⏳ Загружаем тренажёр и готовим задание...";
         }
 
-        // Режим для слабовидящих (сохраняется в localStorage)
+        // Режим для слабовидящих (сохраняется в localStorage, работает на всех слайдах)
         (function() {
-            const btn = document.getElementById("btn-a11y");
+            const btns = document.querySelectorAll(".btn-a11y");
             function applyA11y(enabled) {
-             document.body.classList.toggle("a11y-mode", enabled);
-                if (btn) {
+                document.body.classList.toggle("a11y-mode", enabled);
+                btns.forEach(function(btn) {
                     btn.setAttribute("aria-pressed", enabled ? "true" : "false");
-                    btn.innerText = enabled ? "👁 Обычная версия" : "👁 Для слабовидящих";
-                }
+                    btn.innerText = enabled ? "👁 Обычная версия" : "👁 Версия для слабовидящих";
+                });
             }
             applyA11y(localStorage.getItem("oge_a11y_mode") === "1");
-            if (btn) {
+            btns.forEach(function(btn) {
                 btn.addEventListener("click", function() {
                     const next = !document.body.classList.contains("a11y-mode");
                     localStorage.setItem("oge_a11y_mode", next ? "1" : "0");
                     applyA11y(next);
                 });
-            }
-            })();
+            });
+        })();
 
         // Мост JS <-> Python: превращает \(x^2\) в красивые формулы
         window.openLightbox = function(src) {
