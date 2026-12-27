@@ -68,16 +68,12 @@ document.querySelector("#btn-back-to-2").addEventListener("click", p_back2)
 
 TASKS_DB = {}
 TASKS_URL = "./data/tasks_oge_fipi.json"
-# Feature-флаг: False — только задачи с ключами ответа (для релиза школьникам);
-# True — включаем задачи с картинками даже без ключа (для проверки отображения картинок)
 INCLUDE_UNSOLVED_IMAGE_TASKS = True
 
 def has_broken_inline_gif(task):
-    """Отсекаем старые задачи ФИПИ, где формулы вырезаны из текста в innerimg*.gif."""
     return any("innerimg" in str(u) for u in (task.get("images") or []))
 
 def is_task_ready(task):
-    """Задача готова, если нет битых inline-GIF и есть ключ ответа (или включён показ картинок)."""
     if has_broken_inline_gif(task):
         return False
     if str(task.get("answer_key", "")).strip():
@@ -85,7 +81,6 @@ def is_task_ready(task):
     return INCLUDE_UNSOLVED_IMAGE_TASKS and bool(task.get("images"))
 
 async def init_tasks_db():
-    """Загружает базу ФИПИ асинхронно после старта Python."""
     global TASKS_DB
     status_el = document.querySelector("#py-status")
     start_btn = document.querySelector("#btn-start")
@@ -273,7 +268,7 @@ state = {
 
 PROGRESS_STORAGE_KEY = "oge_variant_progress"
 VARIANTS_PER_PAGE = 25
- 
+
 def load_variant_progress():
     raw = localStorage.getItem(PROGRESS_STORAGE_KEY)
     if not raw:
@@ -282,10 +277,10 @@ def load_variant_progress():
         return json.loads(raw)
     except Exception:
         return {}
- 
+
 def save_variant_progress(progress):
     localStorage.setItem(PROGRESS_STORAGE_KEY, json.dumps(progress, ensure_ascii=False))
- 
+
 def get_ready_variants(exam, subject):
     result = []
     for idx, v in enumerate(TASKS_DB.get(exam, {}).get(subject, []), start=1):
@@ -299,15 +294,15 @@ def get_ready_variants(exam, subject):
                 "graded_count": sum(1 for t in ready if str(t.get("answer_key", "")).strip()),
             })
     return result
- 
+
 def render_variants_picker():
     exam = state["picker_exam"]
     subject = state["picker_subject"]
     flt = state["picker_filter"]
- 
+
     all_vars = get_ready_variants(exam, subject)
     progress = load_variant_progress()
- 
+
     perfect_cnt, partial_cnt, enriched = 0, 0, []
     for item in all_vars:
         pkey = f"{exam}:{subject}:{item['variant_id']}"
@@ -318,7 +313,7 @@ def render_variants_picker():
         elif status == "partial":
             partial_cnt += 1
         enriched.append((item, status, rec))
- 
+
     exam_label = "ОГЭ" if exam == "oge" else "ЕГЭ"
     document.querySelector("#variants-title").innerText = (
         f"Выбор варианта: {get_subject_name(subject)} ({exam_label})"
@@ -326,21 +321,21 @@ def render_variants_picker():
     document.querySelector("#variants-summary").innerText = (
         f"Без ошибок: {perfect_cnt} • С ошибками: {partial_cnt} • Всего вариантов: {len(all_vars)}"
     )
- 
+
     if flt == "todo":
         filtered = [x for x in enriched if x[1] == "new"]
     elif flt == "done":
         filtered = [x for x in enriched if x[1] != "new"]
     else:
         filtered = enriched
- 
+
     total_pages = max(1, (len(filtered) + VARIANTS_PER_PAGE - 1) // VARIANTS_PER_PAGE)
     page = min(max(1, state["picker_page"]), total_pages)
     state["picker_page"] = page
- 
+
     start_i = (page - 1) * VARIANTS_PER_PAGE
     page_items = filtered[start_i : start_i + VARIANTS_PER_PAGE]
- 
+
     grid = document.querySelector("#variants-grid")
     grid.innerHTML = ""
     if not page_items:
@@ -354,11 +349,11 @@ def render_variants_picker():
             if status in ("perfect", "partial"):
                 btn.classList.add(f"status-{status}")
             btn.setAttribute("data-variant-id", item["variant_id"])
- 
+
             label = document.createElement("span")
             label.innerText = f"Вариант {item['num']}"
             btn.appendChild(label)
- 
+
             sub = document.createElement("span")
             sub.classList.add("variant-card-sub")
             if rec:
@@ -367,7 +362,7 @@ def render_variants_picker():
                 sub.innerText = f"{item['ready_count']} зад."
             btn.appendChild(sub)
             grid.appendChild(btn)
- 
+
     pag = document.querySelector("#variants-pagination")
     pag.innerHTML = ""
     if total_pages > 1:
@@ -381,7 +376,7 @@ def render_variants_picker():
             right = min(p * VARIANTS_PER_PAGE, len(filtered))
             pbtn.innerText = f"{left}–{right}"
             pag.appendChild(pbtn)
- 
+
     for fbtn in document.querySelectorAll(".btn-var-filter"):
         fbtn.classList.toggle("active", fbtn.getAttribute("data-filter") == flt)
 
@@ -464,7 +459,6 @@ def get_subject_name(subject_key):
     return ACTIVE_SUBJECTS.get(subject_key, subject_key)
 
 def get_mistakes_for_subject(subject_key):
-    """Возвращает только сохранённые ошибки указанного предмета."""
     all_mistakes = load_mistakes()
     return {
         k: entry
@@ -473,7 +467,6 @@ def get_mistakes_for_subject(subject_key):
     }
 
 def count_mistakes_by_subject():
-    """Считает ошибки по каждому предмету: {'math': 3, 'physics': 2}."""
     counts = {}
     for entry in load_mistakes().values():
         subj = entry.get("subject")
@@ -484,7 +477,6 @@ def count_mistakes_by_subject():
 def update_mistakes_buttons():
     counts = count_mistakes_by_subject()
 
-    # 1) Слайд 3: отдельные кнопки ошибок для каждого предмета
     box = document.querySelector("#mistakes-by-subject")
     if box is not None:
         box.innerHTML = ""
@@ -512,7 +504,6 @@ def update_mistakes_buttons():
         else:
             box.classList.add("hidden")
 
-    # 2) Слайд 5: кнопка работы над ошибками ТОЛЬКО текущего предмета
     btn_slide5 = document.querySelector("#btn-retry-mistakes")
     current_subject = state.get("subject")
     if btn_slide5 is not None:
@@ -526,7 +517,6 @@ def update_mistakes_buttons():
             btn_slide5.classList.add("hidden")
 
 def _normalize_media_list(raw_items):
-    """Приводит список строк/словарей к единому формату [{'src', 'caption', 'label'}] без дублей."""
     seen = set()
     result = []
     for item in (raw_items or []):
@@ -542,20 +532,19 @@ def _normalize_media_list(raw_items):
             }
         else:
             continue
- 
+
         if src and src not in seen:
             seen.add(src)
             result.append(entry)
     return result
- 
+
 def extract_task_media(task):
-    """Разделяет картинки на иллюстрации к условию и картинки-варианты ответов."""
     explicit_options = _normalize_media_list(task.get("image_options"))
     raw_images = _normalize_media_list(task.get("images"))
- 
+
     if explicit_options:
         return raw_images, explicit_options
- 
+
     condition_images = []
     option_images = []
     for item in raw_images:
@@ -563,18 +552,17 @@ def extract_task_media(task):
             option_images.append(item)
         else:
             condition_images.append(item)
- 
+
     return condition_images, option_images
- 
+
 def is_matching_task(task):
-    """Определяет задачу на соответствие (ответ вида '132'), где нельзя затирать ввод одним кликом."""
     if task.get("option_mode") == "sequence":
         return True
     if task.get("option_mode") == "single":
         return False
     text = f"{task.get('topic', '')} {task.get('statement', '')}".lower()
     return "соответств" in text
- 
+
 def _create_safe_img(src, alt_text):
     img = document.createElement("img")
     img.src = src
@@ -601,7 +589,6 @@ BARE_NUM_OPT_RE = re.compile(r"^(?:[1-4]\)\s*)+$")
 BARE_ABC_OPT_RE = re.compile(r"^(?:[А-Г]\)\s*)+$")
 
 def split_table_cells(line):
-    """Разбивает строку по |, не разрезая формулы \\(...\\) и \\[...\\]."""
     cells, buf = [], []
     i, n = 0, len(line)
     in_math = None
@@ -744,6 +731,22 @@ def try_collect_matching_block(lines, start_idx):
 
     return (header[0], header[1], letters, nums, j)
 
+def clean_matching_statement(statement):
+  lines = str(statement).replace("\r", "").split("\n")
+  for i, ln in enumerate(lines):
+      s = ln.strip()
+      if not s or "|" in s:
+          continue
+      if s != s.upper() or not any(c.isalpha() for c in s):
+          continue
+      out = lines[:i + 1]
+      for rest in lines[i + 1:]:
+          r = rest.strip().lstrip("|").strip()
+          if r:
+              out.append(r)
+      return "\n".join(out)
+  return statement
+
 def render_task_statement(container, raw_text, has_option_images=False):
     container.innerHTML = ""
     text = clean_task_statement(raw_text, has_option_images=has_option_images)
@@ -817,7 +820,7 @@ def render_task_statement(container, raw_text, has_option_images=False):
 
     if hasattr(window, "renderMath"):
         window.renderMath(container)
- 
+
 def render_task_images(task, saved_answer=""):
     media_el = document.querySelector("#task-media")
     options_el = document.querySelector("#task-image-options")
@@ -831,8 +834,6 @@ def render_task_images(task, saved_answer=""):
 
     condition_images, option_images = extract_task_media(task)
 
-    # 1) Картинки к условию (1 или несколько)
-        # 1) Картинки к условию (1 или несколько)
     if condition_images:
         hint = document.createElement("p")
         hint.classList.add("img-options-hint")
@@ -846,7 +847,6 @@ def render_task_images(task, saved_answer=""):
             img.classList.add("zoomable-img")
             fig.appendChild(img)
 
-            # Подпись ставим только если есть содержательный caption (без авто-дублей «Рисунок 1»)
             if item["caption"]:
                 cap = document.createElement("figcaption")
                 cap.innerText = item["caption"]
@@ -855,7 +855,6 @@ def render_task_images(task, saved_answer=""):
             media_el.appendChild(fig)
         media_el.classList.remove("hidden")
 
-    # 2) Картинки-варианты ответов
     if option_images:
         matching = is_matching_task(task)
         mode = "sequence" if matching else "single"
@@ -866,7 +865,7 @@ def render_task_images(task, saved_answer=""):
         if matching:
             hint.innerText = "Графики / варианты (клик — увеличить; введите последовательность цифр в поле ответа):"
         else:
-            hint.innerText = "Варианты ответа (клик — увеличить; номер впишите в поле ответа)::"
+            hint.innerText = "Варианты ответа (клик — увеличить; номер впишите в поле ответа):"
         options_el.appendChild(hint)
 
         grid = document.createElement("div")
@@ -1023,51 +1022,50 @@ def finish_training(event=None):
     if timer_interval:
         clearInterval(timer_interval)
         timer_interval = None
- 
+
     if not state["variant"]:
         return
- 
+
     tasks = state["variant"]["tasks"]
     total = len(tasks)
     graded_total = 0
     correct_count = 0
     answered_count = 0
     mistakes = load_mistakes()
- 
+
     details = document.querySelector("#result-details")
     details.innerHTML = ""
- 
+
     for task in tasks:
         key = f"{state['subject']}:{task['id']}"
         user_ans = state["answers"].get(key, "")
         right_ans = str(task.get("answer_key", "")).strip()
- 
+
         if user_ans:
             answered_count += 1
- 
+
         item = document.createElement("div")
         item.classList.add("result-item")
- 
-        # Если ключа ответа ещё нет — не считаем ошибкой и не пишем в localStorage
+
         if not right_ans:
             title = document.createElement("div")
             title.innerText = f"ℹ️ Задание {task['number']} ({task['topic']})"
- 
+
             answers_line = document.createElement("div")
             shown_user_ans = user_ans if user_ans else "нет ответа"
             answers_line.innerText = f"Ваш ответ: {shown_user_ans} | Автопроверка пока в разработке"
- 
+
             item.appendChild(title)
             item.appendChild(answers_line)
             details.appendChild(item)
             continue
- 
+
         graded_total += 1
         is_correct = normalize_answer(user_ans) == normalize_answer(right_ans)
- 
+
         if is_correct:
             correct_count += 1
- 
+
         m_key = f"{state['subject']}:{task['id']}"
         if is_correct:
             mistakes.pop(m_key, None)
@@ -1077,21 +1075,21 @@ def finish_training(event=None):
                 "subject": state["subject"],
                 "task": clean_task,
             }
- 
+
         item.classList.add("correct" if is_correct else "wrong")
- 
+
         shown_user_ans = user_ans if user_ans else "нет ответа"
         status_icon = "✅" if is_correct else "❌"
- 
+
         title = document.createElement("div")
         title.innerText = f"{status_icon} Задание {task['number']} ({task['topic']})"
- 
+
         answers_line = document.createElement("div")
         answers_line.innerText = f"Ваш ответ: {shown_user_ans} | Правильный: {right_ans}"
- 
+
         item.appendChild(title)
         item.appendChild(answers_line)
- 
+
         if not is_correct:
             cond_imgs, opt_imgs = extract_task_media(task)
             all_imgs = cond_imgs + opt_imgs
@@ -1103,15 +1101,15 @@ def finish_training(event=None):
                     t_img.classList.add("zoomable-img")
                     thumbs.appendChild(t_img)
                 item.appendChild(thumbs)
- 
+
             expl = document.createElement("div")
             expl.classList.add("result-explanation")
             expl.innerText = f"Пояснение: {task['explanation']}"
             item.appendChild(expl)
- 
+
             item.setAttribute("data-subject", state["subject"])
             item.setAttribute("data-topic", task["topic"])
- 
+
             btn_ai = document.createElement("button")
             btn_ai.classList.add("btn-ai-similar")
             btn_ai.setAttribute("data-mistake-key", m_key)
@@ -1126,16 +1124,15 @@ def finish_training(event=None):
         btn_rep.setAttribute("data-rep-usr", shown_user_ans)
         btn_rep.innerText = "🚩 Ошибка в задании"
         item.appendChild(btn_rep)
- 
+
         details.appendChild(item)
- 
+
     save_mistakes(mistakes)
     update_mistakes_buttons()
- 
+
     wrong_count = graded_total - correct_count
     percent = round(correct_count / graded_total * 100) if graded_total > 0 else 0
 
-    # Сохраняем статус прорешивания варианта (синий — без ошибок, фиолетовый — есть ошибки)
     if state.get("mode") == "variant" and state.get("exam") and state.get("subject"):
         progress = load_variant_progress()
         pkey = f"{state['exam']}:{state['subject']}:{state['variant']['variant_id']}"
@@ -1147,16 +1144,16 @@ def finish_training(event=None):
             "percent": percent,
         }
         save_variant_progress(progress)
- 
+
     document.querySelector("#result-percent").innerText = f"{percent}%"
     document.querySelector("#result-grade").innerText = get_grade_text(percent)
     document.querySelector("#stat-answered").innerText = f"Решено: {answered_count} из {total}"
     document.querySelector("#stat-correct").innerText = f"Верно: {correct_count}"
     document.querySelector("#stat-wrong").innerText = f"Ошибок: {wrong_count}"
- 
+
     if hasattr(window, "renderMath"):
         window.renderMath(details)
- 
+
     show_screen("slide-5")
 
 p_finish = create_proxy(finish_training)
@@ -1238,7 +1235,6 @@ update_mistakes_buttons()
 # --- СЛАЙД VI: Тренировка подобного задания в отдельной вкладке ---
 
 def clean_ai_json(raw_text):
-    """Убирает обёртки ```json ... ``` (GigaChat их часто добавляет) и парсит JSON."""
     text = raw_text.strip()
     if text.startswith("```json"):
         text = text[7:]
@@ -1255,7 +1251,6 @@ def clean_ai_json(raw_text):
     return json.loads(text, strict=False)
 
 def parse_ai_reply(raw_text):
-    """Отделяет JSON от SVG-блока между маркерами SVG_START ... SVG_END."""
     text = str(raw_text or "").strip()
     svg = ""
     if "SVG_START" in text:
@@ -1269,7 +1264,6 @@ def parse_ai_reply(raw_text):
     return data
 
 def remove_mistakes_by_topic(subject, topic):
-    """Удаляет из списка ошибок ВСЕ задания с таким же предметом и темой."""
     mistakes = load_mistakes()
     keys_to_remove = [
         k for k, entry in mistakes.items()
@@ -1283,97 +1277,389 @@ def remove_mistakes_by_topic(subject, topic):
     return len(keys_to_remove)
 
 async def generate_similar_task(source_entry):
-    state["ai_source_entry"] = source_entry
-    state["ai_task"] = None
-    source_task = source_entry["task"]
+  prev_statement = str((state.get("ai_task") or {}).get("statement", ""))
+  history = list(state.get("ai_history") or [])
+  if prev_statement and prev_statement not in history:
+      history.append(prev_statement)
+  state["ai_history"] = history[-5:]
 
-    topic_el = document.querySelector("#ai-task-topic")
-    status_el = document.querySelector("#ai-status")
-    box_el = document.querySelector("#ai-task-box")
-    btn_another = document.querySelector("#btn-ai-another")
+  state["ai_source_entry"] = source_entry
+  state["ai_task"] = None
+  source_task = source_entry["task"]
 
-    topic_el.innerText = f"Тема: {source_task.get('topic', '')}"
-    status_el.innerText = "⏳ ИИ придумывает похожее задание..."
-    status_el.classList.remove("hidden")
-    box_el.classList.add("hidden")
-    btn_another.classList.add("hidden")
-    btn_another.disabled = True
+  topic_el = document.querySelector("#ai-task-topic")
+  status_el = document.querySelector("#ai-status")
+  box_el = document.querySelector("#ai-task-box")
+  btn_another = document.querySelector("#btn-ai-another")
 
-    show_screen("slide-6")
+  topic_el.innerText = f"Тема: {source_task.get('topic', '')}"
+  status_el.innerText = "⏳ ИИ придумывает похожее задание..."
+  status_el.classList.remove("hidden")
+  box_el.classList.add("hidden")
+  btn_another.classList.add("hidden")
+  btn_another.disabled = True
 
-    prompt = (
-    "Ты опытный преподаватель ОГЭ. Составь ОДНУ новую задачу по аналогии с примером ниже. "
-    "(измени числа, сюжет или формулировку, но сохрани тот же уровень сложности и тему). "
-    "Обязательно перепроверь свои вычисления. "
+  btn_ref = document.querySelector("#btn-ai-reference")
+  if btn_ref is not None:
+      btn_ref.classList.add("hidden")
 
-    "Если исходная задача содержит рисунок или график — об этом говорят фразы в условии: "
-    "«на рисунке», «на графике», «на рисунке изображено», «изображён график» и тому подобное — "
-    "ты ОБЯЗАН нарисовать аналогичный рисунок к НОВОЙ задаче. Ты обязан это делать, если задача "
-    "о числах на координатной прямой, графиках функций, геометрических фигурах, схемах механизмов "
-    "или физическом оборудовании. Пустой рисунок в таких случаях запрещён. "
+  show_screen("slide-6")
 
-    "Рисунок верни так: после JSON на новой строке напиши маркер SVG_START, затем сам SVG-код, "
-    "затем маркер SVG_END. Правила SVG-кода: начинается с <svg и заканчивается </svg>; "
-    "внутри только теги svg, g, line, text, circle, rect, path, polyline, polygon, tspan; "
-    "обязателен атрибут viewBox='0 0 400 300'; подписи на русском языке, font-size 16 и больше, "
-    "font-family='Arial'; линии толщиной 2 и больше; без внешних ссылок, стилей, скриптов и "
-    "атрибутов on...; внутри SVG используй только одинарные кавычки '; знаки < и > внутри подписей "
-    "записывай как &lt; и &gt;; весь SVG-код верни одной строкой без переносов. "
+  history_text = "\n".join("— " + h.replace("\n", " ")[:150] for h in history)
+  if history_text:
+      history_text = history_text + "\n"
 
-    "Если рисунок в исходной задаче не требуется и нарисовать его для новой задачи невозможно, "
-    "напиши SVG_START и SVG_END подряд без кода между ними. "
+  sample_task = {
+      "topic": source_task.get("topic", ""),
+      "statement": source_task.get("statement", ""),
+      "answer_key": source_task.get("answer_key", ""),
+      "explanation": source_task.get("explanation", ""),
+  }
 
-    "Сам ответ оформи так: сначала ТОЛЬКО валидный JSON без лишнего текста со следующими полями: "
-    "topic, statement, answer_key (строка с коротким ответом), explanation (краткое решение). "
-    "Внутри текстов не используй двойные кавычки \" (заменяй на «ёлочки»), переносы строк и LaTeX. "
-    "После JSON — блок с рисунком, описанный выше."
-    )
+  ai_task = None
+  last_exc = None
+  for attempt in range(3):
+      variation = random.randint(1, 100000)
+      print(f"[AI] Попытка {attempt + 1}, вариация {variation}, в истории {len(history)} задач")
 
+      prompt = (
+      f"Ты опытный преподаватель ОГЭ. Вариация №{variation}. "
+      "Тебе дана ИСХОДНАЯ ЗАДАЧА — она идёт ниже, после строки «ПРИМЕР ЗАДАЧИ:». "
+      "Единственный образец для новой задачи — ТОЛЬКО эта исходная задача. "
+      "Условия из истории ниже даны не как образцы, а только чтобы ты их НЕ повторял. "
+      "За основу типа, структуры и формата новой задачи бери исключительно исходную задачу. "
 
-    sample_task = {
-        "topic": source_task.get("topic", ""),
-        "statement": source_task.get("statement", ""),
-        "answer_key": source_task.get("answer_key", ""),
-        "explanation": source_task.get("explanation", ""),
-    }
+      "ДЕЙСТВУЙ ПО ШАГАМ. "
+      "ШАГ 1. Прочитай исходную задачу и определи её тип и предмет. "
+      "ШАГ 2. Новая задача должна иметь ТОТ ЖЕ тип, что и исходная: "
+      "если исходник — пример на вычисление, сделай пример на вычисление; "
+      "если исходник — уравнение, сделай уравнение того же вида (линейное, квадратное, с дробями и так далее); "
+      "если исходник — текстовая задача, сделай текстовую задачу того же вида; "
+      "если исходник — задача на соответствие с двумя столбцами, сохрани её пару столбцов и заголовки дословно. "
+      "ШАГ 3. Измени числа, выражения или сюжет, но сохрани уровень сложности и метод решения. "
 
-    try:
-        resp = await pyfetch(
-            AI_PROXY_URL,
-            method="POST",
-            headers={"Content-Type": "application/json"},
-            body=json.dumps({"prompt": prompt, "question": sample_task}, ensure_ascii=False),
-        )
-        data = await resp.json()
+      "Числа и сюжет в новой задаче ОБЯЗАТЕЛЬНО сделай другими, чем в примере — не повторяй себя. "
+      + (
+          "Уже выдавались такие условия — НИ ОДНО из них не повторяй, "
+          "придумай другие числа и сюжеты:\n" + history_text
+          if history_text else ""
+      )
+      + "Обязательно перепроверь свои вычисления и убедись, что новый ответ существует и его можно найти. "
 
-        if not data.get("ok"):
-            raise RuntimeError(data.get("error") or "Неизвестная ошибка прокси")
+      "Сам ответ оформи так: сначала ТОЛЬКО валидный JSON без лишнего текста со следующими полями: "
+      "topic, statement, answer_key (строка с коротким ответом), explanation (краткое решение). "
+      "Поле statement ОБЯЗАТЕЛЬНО заполняй полностью — это текст условия задачи, оно не может быть пустым "
+      "или состоять из одного слова. "
+      "Внутри текстов не используй двойные кавычки \" (заменяй на «ёлочки») и LaTeX. "
+      "В поле statement можно использовать переносы строк для оформления таблиц. "
 
-        ai_task = parse_ai_reply(data["reply"])
-        if "statement" not in ai_task or "answer_key" not in ai_task:
-            raise ValueError("В ответе ИИ не хватает полей statement или answer_key")
+      "Если исходная задача на соответствие, оформи statement так: "
+      "первая строка — названия двух столбцов ЗАГЛАВНЫМИ буквами через один пробел, "
+      "затем отдельными строками все варианты первого столбца с буквами А) Б) В), "
+      "затем отдельными строками все варианты второго столбца с номерами 1) 2) 3) 4) 5). "
+      "Все строки условия и таблицы соответствия идут ПОДРЯД, без пустых строк между ними. "
+      "Не ставь символ | ни в одной строке задачи на соответствие. "
+      "Запрещено объединять вариант А) и вариант 1) в одну строку — каждый вариант на своей строке. "
+      "Единицы пиши в виде «джоуль (Дж)», а не «джоуль (1 Дж)». "
+      "Заголовки столбцов копируй из statement исходной задачи дословно, включая уточнение (СИ), если оно там есть. "
 
-        state["ai_task"] = ai_task
+      "Названия столбцов бери только из этого списка: "
+      "«ФИЗИЧЕСКИЕ ПОНЯТИЯ ПРИМЕРЫ», «ФИЗИЧЕСКИЕ ВЕЛИЧИНЫ ПРИБОРЫ», «ФИЗИЧЕСКИЕ ВЕЛИЧИНЫ ЕДИНИЦЫ», "
+      "«ФИЗИЧЕСКИЕ ВЕЛИЧИНЫ ЕДИНИЦЫ (СИ)», «ФИЗИЧЕСКИЕ ВЕЛИЧИНЫ ОПРЕДЕЛЕНИЯ», «ПОНЯТИЯ ОПРЕДЕЛЕНИЯ», "
+      "«ТЕХНИЧЕСКИЕ УСТРОЙСТВА ФИЗИЧЕСКИЕ ЯВЛЕНИЯ», «ТЕХНИЧЕСКИЕ УСТРОЙСТВА ФИЗИЧЕСКИЕ ЗАКОНОМЕРНОСТИ», "
+      "«ФИЗИЧЕСКАЯ ВЕЛИЧИНА ЯВЛЕНИЕ, СВОЙСТВО». "
+      "Варианты в столбцах бери ТОЛЬКО из перечисленных ниже списков — не придумывай свои. "
+      "Если исходная задача на соответствие, выбери варианты из ОДНОГО раздела физики "
+      "(только механика, только тепловые явления, только электричество или только колебания и оптика). "
 
-        document.querySelector("#ai-task-statement").innerText = str(ai_task["statement"])
-        document.querySelector("#ai-answer-input").value = ""
+      "БЛОК 1. Столбцы «ФИЗИЧЕСКИЕ ПОНЯТИЯ» и «ПРИМЕРЫ»: в первом столбце бери ТОЛЬКО три понятия "
+      "(выбирай каждый раз разные): физическая величина, единица физической величины, "
+      "прибор для измерения физической величины, физическое явление, физическое тело, вещество, "
+      "физическая модель, физический закон (закономерность). "
+      "Во втором столбце подбирай примеры строго из этих категорий: "
+      "примеры физических величин: скорость, путь, время, масса, плотность, объём, сила, вес тела, "
+      "давление, температура, количество теплоты, удельная теплоёмкость, удельная теплота плавления, "
+      "механическая работа, мощность, кинетическая энергия, потенциальная энергия, "
+      "сила тока, электрическое напряжение, электрическое сопротивление, электрический заряд, "
+      "период колебаний, частота колебаний, длина волны, фокусное расстояние, оптическая сила линзы; "
+      "примеры единиц физической величины: ньютон, килограмм, грамм, метр, сантиметр, метр в секунду, "
+      "километр в час, секунда, минута, час, паскаль, килопаскаль, градус Цельсия, кельвин, "
+      "джоуль, килоджоуль, ватт, киловатт, ампер, вольт, ом, кулон, герц, килогерц, "
+      "килограмм на кубический метр, кубический метр, литр; "
+      "примеры приборов: линейка, рулетка, измерительный цилиндр (мензурка), весы, рычажные весы, "
+      "электронные весы, динамометр, спидометр, секундомер, шагомер, термометр, "
+      "ртутный барометр, анероид (барометр-анероид), манометр, гигрометр, психрометр, "
+      "амперметр, вольтметр, омметр, ваттметр, счётчик электрической энергии, гальванометр, "
+      "ареометр, калориметр, камертон, компас; "
+      "примеры физических явлений: диффузия, механическое движение, инерция, "
+      "свободное падение, невесомость, плавление, кристаллизация, испарение, кипение, конденсация, "
+      "теплопроводность, конвекция, излучение, тепловое равновесие, "
+      "электризация, притяжение и отталкивание зарядов, электрический ток, "
+      "магнитное действие тока, электромагнитная индукция, отражение света, преломление света, "
+      "дисперсия света, эхо, резонанс; "
+      "примеры физических тел: мяч, стол, книга, лёд, гвоздь, монета, карандаш, кирпич, автомобиль; "
+      "примеры веществ: вода, воздух, железо, медь, алюминий, сталь, стекло, дерево, пластмасса, "
+      "резина, ртуть, спирт, кислород, водород, соль, сахар; "
+      "примеры физических моделей: материальная точка, молекула, атом, электрон, ион, "
+      "электрическое поле, магнитное поле, световой луч, идеальный газ; "
+      "примеры физических законов и закономерностей: закон Архимеда, закон Паскаля, "
+      "закон Гука, закон Ома, закон сохранения энергии, закон сохранения импульса, "
+      "закон инерции, закон Ньютона, зависимость сопротивления от материала и размеров проводника. "
+      "Каждая строка второго столбца — ровно один пример, без пояснений и формул. "
 
-        res_el = document.querySelector("#ai-check-result")
-        res_el.innerText = ""
-        res_el.classList.remove("ai-ok", "ai-err")
+      "БЛОК 2. Столбцы «ФИЗИЧЕСКИЕ ВЕЛИЧИНЫ» и «ПРИБОРЫ»: в первом столбце бери величины только из этого списка: "
+      "сила, сила тяжести, сила упругости, сила трения, вес тела, масса, плотность, объём, площадь, высота, "
+      "путь, скорость, время, ускорение, "
+      "давление, атмосферное давление, давление жидкости, выталкивающая (Архимедова) сила, "
+      "механическая работа, мощность, механическая энергия, кинетическая энергия, потенциальная энергия, "
+      "плечо силы, момент силы, импульс тела, коэффициент полезного действия (КПД), "
+      "температура, количество теплоты, внутренняя энергия, удельная теплоёмкость, "
+      "удельная теплота плавления, удельная теплота парообразования, удельная теплота сгорания топлива, "
+      "сила тока, электрическое напряжение, электрическое сопротивление, электрический заряд, "
+      "мощность электрического тока, работа электрического тока, "
+      "период колебаний, частота колебаний, длина волны, скорость звука, громкость звука, "
+      "фокусное расстояние линзы, оптическая сила линзы. "
+      "Во втором столбце бери приборы только из этого списка: "
+      "линейка, измерительный цилиндр (мензурка), весы, рычажные весы, электронные весы, "
+      "динамометр, спидометр, секундомер, шагомер, термометр, барометр, ртутный барометр, "
+      "барометр-анероид, манометр, высотомер, ареометр, гигрометр, психрометр, калориметр, "
+      "амперметр, вольтметр, омметр, ваттметр, счётчик электрической энергии, "
+      "электроскоп, электрометр, гальванометр, компас, камертон. "
+      "Каждому прибору сопоставляй только ту величину, которую он реально измеряет. "
 
-        expl_el = document.querySelector("#ai-task-explanation")
-        expl_el.innerText = ""
-        expl_el.classList.add("hidden")
+      "БЛОК 3. Столбцы «ФИЗИЧЕСКИЕ ВЕЛИЧИНЫ» и «ЕДИНИЦЫ»: "
+      "в первом столбце бери величины из списка БЛОКА 2, а во втором — единицы только из этого списка "
+      "(включая внесистемные и кратные единицы): "
+      "ньютон (Н), килограмм (кг), грамм (г), тонна (т), "
+      "килограмм на кубический метр (кг/м³), грамм на кубический сантиметр (г/см³), "
+      "метр (м), сантиметр (см), километр (км), кубический метр (м³), литр (л), "
+      "метр в секунду (м/с), километр в час (км/ч), секунда (с), минута (мин), час (ч), "
+      "паскаль (Па), килопаскаль (кПа), миллиметр ртутного столба (мм рт. ст.), "
+      "градус Цельсия (°C), кельвин (К), "
+      "джоуль (Дж), килоджоуль (кДж), мегаджоуль (МДж), "
+      "джоуль на килограмм (Дж/кг), килоджоуль на килограмм (кДж/кг), "
+      "джоуль на килограмм-градус Цельсия (Дж/(кг·°C)), джоуль на килограмм-кельвин (Дж/(кг·К)), "
+      "ватт (Вт), киловатт (кВт), ампер (А), миллиампер (мА), "
+      "вольт (В), милливольт (мВ), киловольт (кВ), ом (Ом), килоом (кОм), "
+      "кулон (Кл), герц (Гц), килогерц (кГц), "
+      "ньютон-метр (Н·м), ньютон на метр (Н/м), ньютон-секунда (Н·с), квадратный метр (м²). "
+      "Каждой величине сопоставляй только её верную единицу. "
 
-        status_el.classList.add("hidden")
-        box_el.classList.remove("hidden")
-    except Exception as e:
-        status_el.innerText = f"Не удалось сгенерировать задачу: {e}"
-        status_el.classList.remove("hidden")
-        btn_another.classList.remove("hidden")
-    finally:
-        btn_another.disabled = False
+      "БЛОК 4. Столбцы «ФИЗИЧЕСКИЕ ВЕЛИЧИНЫ» и «ЕДИНИЦЫ (СИ)»: "
+      "в первом столбце бери величины из списка БЛОКА 2, а во втором — ТОЛЬКО единицы Международной системы (СИ), "
+      "без минут, часов, литров, градусов Цельсия и миллиметров ртутного столба: "
+      "ньютон (Н), килограмм (кг), метр (м), кубический метр (м³), "
+      "килограмм на кубический метр (кг/м³), метр в секунду (м/с), секунда (с), "
+      "паскаль (Па), кельвин (К), джоуль (Дж), джоуль на килограмм (Дж/кг), "
+      "джоуль на килограмм-кельвин (Дж/(кг·К)), ватт (Вт), "
+      "ампер (А), вольт (В), ом (Ом), кулон (Кл), герц (Гц), "
+      "ньютон-метр (Н·м), ньютон на метр (Н/м), квадратный метр (м²). "
+      "Каждой величине сопоставляй только её верную единицу СИ. "
+
+      "БЛОК 5. Столбцы «ФИЗИЧЕСКИЕ ВЕЛИЧИНЫ» и «ОПРЕДЕЛЕНИЯ»: используй ТОЛЬКО эти готовые определения, "
+      "переписывай их близко к тексту, не придумывай свои формулировки: "
+      "скорость — отношение пройденного пути к времени, за которое этот путь пройден; "
+      "путь — длина траектории, по которой движется тело; "
+      "время — длительность процесса движения; "
+      "масса — скалярная физическая величина, мера инертности тела; "
+      "плотность — физическая величина, равная отношению массы тела к его объёму; "
+      "объём — часть пространства, занимаемая телом; "
+      "сила — мера взаимодействия тел, результатом которого является изменение скорости тела или его деформация; "
+      "сила тяжести — сила, с которой Земля притягивает тело; "
+      "сила упругости — сила, возникающая в теле при его деформации и стремящаяся вернуть телу прежнюю форму; "
+      "сила трения — сила, возникающая при движении одного тела по поверхности другого и направленная против движения; "
+      "вес тела — сила, с которой тело вследствие притяжения к Земле действует на опору или подвес; "
+      "давление — физическая величина, равная отношению силы, действующей перпендикулярно поверхности, к площади этой поверхности; "
+      "атмосферное давление — давление, оказываемое атмосферой Земли на все тела на её поверхности; "
+      "выталкивающая (Архимедова) сила — сила, действующая на тело, погружённое в жидкость или газ, равная весу вытесненной жидкости или газа; "
+      "механическая работа — физическая величина, равная произведению силы на путь, пройденный телом под действием этой силы; "
+      "мощность — физическая величина, равная отношению работы к промежутку времени, за который она совершена; "
+      "кинетическая энергия — энергия, которой тело обладает вследствие своего движения; "
+      "потенциальная энергия — энергия, определяемая взаимным положением взаимодействующих тел или частей одного тела; "
+      "механическая энергия — сумма кинетической и потенциальной энергии тела; "
+      "плечо силы — кратчайшее расстояние от оси вращения до линии действия силы; "
+      "момент силы — физическая величина, равная произведению силы на её плечо; "
+      "КПД — физическая величина, равная отношению полезной работы к полной (затраченной) работе; "
+      "температура — физическая величина, характеризующая степень нагретости тела; "
+      "количество теплоты — энергия, которую получает или теряет тело при теплопередаче; "
+      "удельная теплоёмкость — физическая величина, равная количеству теплоты, которое необходимо для нагревания 1 кг вещества на 1 °C; "
+      "удельная теплота плавления — физическая величина, равная количеству теплоты, необходимому для плавления 1 кг вещества при температуре плавления; "
+      "удельная теплота парообразования — физическая величина, равная количеству теплоты, необходимому для превращения в пар 1 кг жидкости при температуре кипения; "
+      "удельная теплота сгорания топлива — физическая величина, равная количеству теплоты, выделяющемуся при полном сгорании 1 кг топлива; "
+      "внутренняя энергия — энергия движения и взаимодействия частиц, из которых состоит тело; "
+      "сила тока — физическая величина, равная отношению электрического заряда, прошедшего через поперечное сечение проводника, ко времени его прохождения; "
+      "электрическое напряжение — физическая величина, равная отношению работы электрического поля по перемещению заряда к этому заряду; "
+      "электрическое сопротивление — физическая величина, характеризующая свойство проводника ограничивать силу тока в цепи; "
+      "электрический заряд — физическая величина, характеризующая способность тела участвовать в электромагнитном взаимодействии; "
+      "мощность электрического тока — физическая величина, равная работе тока за единицу времени; "
+      "работа электрического тока — величина, равная произведению напряжения, силы тока и времени прохождения тока; "
+      "период колебаний — время одного полного колебания; "
+      "частота колебаний — физическая величина, равная числу колебаний за единицу времени; "
+      "длина волны — расстояние между ближайшими друг к другу точками, колеблющимися в одинаковой фазе; "
+      "фокусное расстояние линзы — расстояние от оптического центра линзы до её фокуса; "
+      "оптическая сила линзы — физическая величина, обратная фокусному расстоянию линзы. "
+      "Определения в столбце могут быть даны через понятие энергии или отношения — это нормально, "
+      "главное — бери формулировку строго из списка выше и не смешивай определения разных величин. "
+
+      "БЛОК 6. Столбцы «ПОНЯТИЯ» и «ОПРЕДЕЛЕНИЯ»: используй ТОЛЬКО эти готовые определения понятий, "
+      "не придумывай свои: "
+      "диффузия — явление проникновения молекул одного вещества между молекулами другого при их соприкосновении; "
+      "инерция — явление сохранения скорости тела при отсутствии действия на него других тел; "
+      "механическое движение — изменение положения тела в пространстве относительно других тел с течением времени; "
+      "теплопроводность — явление передачи внутренней энергии от одной части тела к другой или между телами при их контакте; "
+      "конвекция — способ теплопередачи за счёт перемешивания слоёв жидкости или газа; "
+      "излучение — способ теплопередачи за счёт электромагнитных волн; "
+      "плавление — переход вещества из твёрдого состояния в жидкое; "
+      "кристаллизация — переход вещества из жидкого состояния в твёрдое; "
+      "испарение — превращение жидкости в пар с поверхности жидкости; "
+      "кипение — интенсивное превращение жидкости в пар по всему объёму жидкости при определённой температуре; "
+      "конденсация — переход вещества из газообразного состояния в жидкое; "
+      "тепловое равновесие — состояние, при котором температуры всех тел системы одинаковы; "
+      "электризация — явление приобретения телом электрического заряда; "
+      "электрический ток — направленное (упорядоченное) движение заряженных частиц; "
+      "электромагнитная индукция — явление возникновения тока в замкнутом контуре при изменении магнитного потока через него; "
+      "резонанс — явление резкого возрастания амплитуды колебаний при совпадении частоты силы с собственной частотой системы; "
+      "эхо — явление возвращения звуковой волны после отражения от препятствия к наблюдателю; "
+      "отражение света — явление изменения направления светового луча на границе двух сред с возвращением в первую среду; "
+      "преломление света — явление изменения направления светового луча при переходе из одной среды в другую; "
+      "дисперсия света — разложение белого света в спектр при прохождении через призму; "
+      "весы — прибор для измерения массы тела; "
+      "мензурка — прибор для измерения объёма жидкости; "
+      "динамометр — прибор для измерения силы; "
+      "термометр — прибор для измерения температуры; "
+      "барометр — прибор для измерения атмосферного давления; "
+      "амперметр — прибор для измерения силы тока; "
+      "вольтметр — прибор для измерения напряжения; "
+      "манометр — прибор для измерения давления жидкости или газа; "
+      "гигрометр — прибор для измерения влажности воздуха; "
+      "секундомер — прибор для измерения времени; "
+      "спидометр — прибор для измерения скорости. "
+
+      "БЛОК 7. Столбцы «ТЕХНИЧЕСКИЕ УСТРОЙСТВА» и «ФИЗИЧЕСКИЕ ЯВЛЕНИЯ»: "
+      "в первом столбце бери только: электроскоп, электрометр, компас, электрический чайник, "
+      "электрическая плита, лампа накаливания, утюг, паяльник, фен, "
+      "двигатель постоянного тока, электродвигатель, генератор переменного тока, электромагнит, "
+      "реостат, динамик, микрофон, гидравлический пресс, поршневой жидкостный насос, шлюзы, "
+      "сообщающиеся сосуды, водопровод, барометрический высотомер, термос, жидкостный термометр, "
+      "паровая турбина, двигатель внутреннего сгорания, зеркальный перископ, очки, фотоаппарат, "
+      "проекционный аппарат, микроскоп, лупа, эхолот, дозиметр, камера Вильсона, спектроскоп, "
+      "аккумулятор, солнечная батарея. "
+      "Во втором столбце бери только: тепловое действие тока, магнитное действие тока, "
+      "взаимодействие проводника с током и постоянного магнита, взаимодействие постоянных магнитов, "
+      "взаимодействие электрических зарядов, электромагнитная индукция, "
+      "передача давления внутри жидкости, действие атмосферного давления, "
+      "поведение жидкости в сообщающихся сосудах, зависимость атмосферного давления от высоты, "
+      "тепловое расширение жидкостей, тепловое расширение тел при нагревании, "
+      "возникновение силы упругости при деформации тела, действие выталкивающей силы, "
+      "отражение света, преломление света, поглощение света, разложение света в спектр, "
+      "превращение внутренней энергии в механическую, превращение механической энергии во внутреннюю. "
+      "Каждому устройству сопоставляй только то явление, на котором оно основано. "
+
+      "БЛОК 8. Столбцы «ТЕХНИЧЕСКИЕ УСТРОЙСТВА» и «ФИЗИЧЕСКИЕ ЗАКОНОМЕРНОСТИ»: "
+      "в первом столбце бери устройства из списка БЛОКА 7, а во втором — ТОЛЬКО физические законы и закономерности: "
+      "закон Паскаля, закон Архимеда, закон Гука, закон Ома, "
+      "закон сохранения энергии, закон сохранения импульса, "
+      "рост давления жидкости с глубиной, "
+      "зависимость силы упругости от удлинения пружины, "
+      "зависимость сопротивления проводника от его длины и площади поперечного сечения, "
+      "зависимость сопротивления от материала проводника, "
+      "плавление кристаллических веществ при постоянной температуре, "
+      "усиление диффузии при нагревании, "
+      "зависимость периода колебаний от частоты (период равен единице, делённой на частоту), "
+      "распространение звука в твёрдых телах быстрее, чем в газах, "
+      "увеличение давления газа при нагревании в закрытом сосуде. "
+      "Каждому устройству сопоставляй только ту закономерность, на которой оно основано. "
+
+      "БЛОК 9. Столбцы «ФИЗИЧЕСКАЯ ВЕЛИЧИНА» и «ЯВЛЕНИЕ, СВОЙСТВО»: "
+      "к каждой величине из первого столбца подбирай явление или свойство, которое она характеризует, "
+      "только из этого списка: "
+      "скорость — быстрота изменения положения тела в пространстве; "
+      "ускорение — быстрота изменения скорости тела; "
+      "масса — мера инертности тела; "
+      "плотность — свойство вещества: масса единицы объёма; "
+      "сила — причина изменения скорости тела или его деформации; "
+      "давление — свойство силы сжимать или деформировать поверхность; "
+      "температура — степень нагретости тела; "
+      "внутренняя энергия — энергия движения и взаимодействия частиц тела; "
+      "количество теплоты — энергия, переданная телу при теплопередаче; "
+      "сила тока — характеристика электрического тока: заряд через сечение проводника в единицу времени; "
+      "электрическое напряжение — характеристика электрического поля: работа по перемещению единичного заряда; "
+      "электрическое сопротивление — свойство проводника ограничивать силу тока; "
+      "мощность — быстрота совершения работы; "
+      "частота колебаний — число колебаний в единицу времени; "
+      "период колебаний — время одного полного колебания; "
+      "громкость звука — свойство звука, определяемое амплитудой колебаний; "
+      "высота звука — свойство звука, определяемое частотой колебаний; "
+      "оптическая сила линзы — свойство линзы преломлять световые лучи. "
+      "Не смешивай: одна строка первого столбца соответствует ровно одной строке второго. "
+
+      "Ответ должен содержать ровно столько цифр, сколько вариантов в первом столбце, без повторов и лишних символов. "
+
+      "Если в задаче обычная таблица (не на соответствие) — оформи её строками с разделителем |, "
+      "по одной строке таблицы на строку текста. "
+      "Верни ТОЛЬКО JSON и больше ничего после него. "
+      "ПРИМЕР ЗАДАЧИ:\n"
+      )
+
+      try:
+          resp = await pyfetch(
+              AI_PROXY_URL,
+              method="POST",
+              headers={"Content-Type": "application/json"},
+              body=json.dumps({"prompt": prompt, "question": sample_task}, ensure_ascii=False),
+          )
+          data = await resp.json()
+
+          if not data.get("ok"):
+              raise RuntimeError(data.get("error") or "Неизвестная ошибка прокси")
+
+          candidate = parse_ai_reply(data["reply"])
+          if "statement" not in candidate or "answer_key" not in candidate:
+              raise ValueError("В ответе ИИ не хватает полей statement или answer_key")
+          if not str(candidate.get("statement", "")).strip():
+              raise ValueError("ИИ вернул пустое условие задачи")
+          if not str(candidate.get("answer_key", "")).strip():
+              raise ValueError("ИИ вернул пустой ответ")
+
+          if any(
+              normalize_answer(str(candidate["statement"])) == normalize_answer(h)
+              for h in history
+          ):
+              last_exc = RuntimeError("Модель повторила прошлую задачу — пробую ещё раз")
+              continue
+
+          ai_task = candidate
+          break
+      except Exception as e:
+          last_exc = e
+          continue
+
+  if ai_task is None:
+      status_el.innerText = f"Не удалось сгенерировать задачу: {last_exc}"
+      status_el.classList.remove("hidden")
+      btn_another.classList.remove("hidden")
+      btn_another.disabled = False
+      return
+
+  state["ai_task"] = ai_task
+
+  render_task_statement(document.querySelector("#ai-task-statement"), str(ai_task["statement"]))
+  document.querySelector("#ai-answer-input").value = ""
+
+  res_el = document.querySelector("#ai-check-result")
+  res_el.innerText = ""
+  res_el.classList.remove("ai-ok", "ai-err")
+
+  expl_el = document.querySelector("#ai-task-explanation")
+  expl_el.innerText = ""
+  expl_el.classList.add("hidden")
+
+  status_el.classList.add("hidden")
+  box_el.classList.remove("hidden")
+  if btn_ref is not None:
+      btn_ref.classList.remove("hidden")
+
+  btn_another.disabled = False
 
 def open_ai_in_new_tab(event):
     btn = event.target.closest(".btn-ai-similar")
@@ -1420,7 +1706,6 @@ def check_ai_answer(event=None):
         expl_el.innerText = f"Пояснение: {explanation}"
         expl_el.classList.remove("hidden")
 
-    # По результатам решения предлагаем решить ещё
     btn_another.classList.remove("hidden")
 
 def retry_ai_similar(event=None):
@@ -1431,7 +1716,6 @@ def close_ai_tab(event=None):
     window.close()
 
 def sync_resolved_from_other_tab(event):
-    """Когда вторая вкладка обновляет localStorage, обновляем Слайд 5 в первой вкладке."""
     if event.key != MISTAKES_STORAGE_KEY:
         return
     update_mistakes_buttons()
@@ -1562,3 +1846,42 @@ document.querySelector("#btn-report-task").addEventListener("click", p_rep_cur)
 document.querySelector("#result-details").addEventListener("click", p_rep_res)
 document.querySelector("#btn-report-send").addEventListener("click", p_rep_send)
 document.querySelector("#btn-report-cancel").addEventListener("click", p_rep_cancel)
+
+# --- МОДУЛЬ 2: Справочная информация ---
+
+def open_reference(return_slide):
+    subject = (state.get("ai_source_entry") or {}).get("subject")
+    subject = subject or state.get("subject") or "math"
+    math_block = document.querySelector("#ref-math")
+    phys_block = document.querySelector("#ref-physics")
+
+    if subject == "physics":
+        math_block.classList.add("hidden")
+        phys_block.classList.remove("hidden")
+    else:
+        phys_block.classList.add("hidden")
+        math_block.classList.remove("hidden")
+
+    state["ref_return"] = return_slide
+    show_screen("slide-7")
+
+def close_reference(event=None):
+    show_screen(state.get("ref_return", "slide-4"))
+
+def open_reference_task(event):
+    open_reference("slide-4")
+
+def open_reference_ai(event):
+    open_reference("slide-6")
+
+p_ref_task = create_proxy(open_reference_task)
+p_ref_ai = create_proxy(open_reference_ai)
+p_ref_back = create_proxy(close_reference)
+
+btn_ref = document.querySelector("#btn-reference")
+if btn_ref is not None:
+    btn_ref.addEventListener("click", p_ref_task)
+btn_ref_ai = document.querySelector("#btn-ai-reference")
+if btn_ref_ai is not None:
+    btn_ref_ai.addEventListener("click", p_ref_ai)
+document.querySelector("#btn-ref-back").addEventListener("click", p_ref_back)
