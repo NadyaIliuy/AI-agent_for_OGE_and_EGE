@@ -2029,7 +2029,7 @@ async def send_birthday_wish():
         data = await resp.json()
         if not data.get("ok"):
             raise RuntimeError(data.get("error") or "Ошибка сервера")
-        status.innerText = "🎉 Поздравление отправлено Наде! Спасибо!"
+        status.innerText = "🎉 Поздравление отправлено НИ! Спасибо!"
         if hasattr(window, "launchConfetti"):
             window.launchConfetti()
         window.setTimeout("document.getElementById('bday-modal').classList.add('hidden');", 1800)

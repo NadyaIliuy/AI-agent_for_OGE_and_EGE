@@ -847,7 +847,6 @@ button.btn-inactive:hover {
 }
 
 body.a11y-mode {
-    background-color: #ffffff;
     color: #000000;
     font-size: 20px;
 }
@@ -1325,12 +1324,6 @@ body {
     0% { transform: translateY(0) rotate(0deg); opacity: 1; }
     100% { transform: translateY(95vh) rotate(540deg); opacity: 0; }
 }
-body.a11y-mode {
-    background: #ffffff;
-}
-body.a11y-mode .snow-layer {
-    display: none;
-}
 @media (prefers-reduced-motion: reduce) {
     .snow-layer { display: none; }
 }
@@ -1427,6 +1420,78 @@ body.a11y-mode .snow-layer {
     font-size: 13px;
     line-height: 1.5;
     white-space: pre-line;
+}
+
+/* --- Режим для слабовидящих: окно поздравления с ДР --- */
+
+/* Само окно: крупнее текст и чёрная обводка, как у остальных окон */
+body.a11y-mode .bday-card {
+    max-width: 560px;
+    font-size: 20px;
+    border: 3px solid #000000;
+    box-shadow: none;
+}
+
+/* Заголовок «🎂 С днём рождения, разработчик!» */
+body.a11y-mode .bday-card h3 {
+    font-size: 1.8em !important;
+    margin: 4px 0 8px;
+}
+
+/* Подзаголовок «28 декабря у автора тренажёра день рождения…» */
+body.a11y-mode .bday-subtitle {
+    font-size: 19px !important;
+    line-height: 1.5;
+    margin: 0 0 12px;
+}
+
+/* Подписи полей: «От кого (имя):» и «Поздравление:» */
+body.a11y-mode .bday-card label {
+    font-size: 20px !important;
+    font-weight: 600;
+    margin: 10px 0 6px;
+    text-align: left;
+    display: block;
+}
+
+/* Поле «От кого (имя)» */
+body.a11y-mode #bday-from {
+    font-size: 19px !important;
+    padding: 10px 14px !important;
+    border: 2px solid #000000;
+}
+
+/* Большое поле «Поздравление» (textarea) */
+body.a11y-mode .bday-card textarea {
+    font-size: 19px !important;
+    padding: 10px 14px !important;
+    border: 2px solid #000000;
+    font-family: inherit;
+}
+
+/* Кнопки «🎉 Отправить» и «Закрыть» внутри окна — крупнее */
+body.a11y-mode #btn-bday-send,
+body.a11y-mode #btn-bday-cancel {
+    font-size: 1.3em !important;
+    padding: 0.7em 1.5em;
+}
+
+/* Строка-подсказка «Напишите хотя бы пару слов поздравления 🙂»
+   Она же — сообщение статуса после отправки */
+body.a11y-mode #bday-status {
+    font-size: 19px !important;
+    line-height: 1.5;
+    margin: 4px 0 10px;
+    text-align: left;
+}
+
+/* --- Режим для слабовидящих: подсказка к открытому ответу --- */
+
+body.a11y-mode .open-answer-hint {
+    font-size: 17px !important;
+    line-height: 1.5;
+    margin: 8px 0;
+    text-align: left;
 }
 
 .hidden {
