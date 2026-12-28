@@ -222,12 +222,14 @@ button:disabled {
 }
 
 #btn-result-subjects {
-    background: #d1d5db;
+    background: #afb7c4;
+    color: #1f2937;
 }
 
 #btn-result-subjects:hover {
-    background: #afb7c4;
+    background: #8a919c;
 }
+
 
 /* Слайд 5: два блока статистики */
 .result-summary {
@@ -361,12 +363,12 @@ button:disabled {
 }
 
 #btn-ai-close {
-    background: #d1d5db;
+    background: #afb7c4;
     color: #1f2937;
 }
 
 #btn-ai-close:hover {
-    background: #afb7c4;
+    background: #8a919c;
 }
 
 #ai-task-explanation {
@@ -750,8 +752,8 @@ button.btn-inactive:hover {
 .btn-page:hover { background: #cbd5e1; }
 .btn-page.active { background: #4373db; color: #ffffff; }
 
-#btn-back-to-3-from-variants { background: #d1d5db; color: #1f2937; }
-#btn-back-to-3-from-variants:hover { background: #afb7c4; }
+#btn-back-to-3-from-variants {background: #afb7c4; color: #1f2937 }
+#btn-back-to-3-from-variants:hover { background: #8a919c; }
 
 /* --- МОДУЛЬ 1: Кнопка «Сообщить об ошибке» и модальное окно --- */
 .btn-report {
@@ -807,8 +809,8 @@ button.btn-inactive:hover {
 .report-status { margin: 10px 0 0; font-size: 13px; font-weight: 600; color: #1e40af; }
 .report-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .report-actions button { margin: 0; }
-#btn-report-cancel { background: #d1d5db; color: #1f2937; }
-#btn-report-cancel:hover { background: #afb7c4; }
+#btn-report-cancel { background: #afb7c4; color: #1f2937; }
+#btn-report-cancel:hover { background: #8a919c; }
 
 /* --- МОДУЛЬ 2: Двухколоночная таблица соответствия --- */
 .task-table.matching-table td {
@@ -909,7 +911,10 @@ body.a11y-mode {
 .a11y-mode #btn-back-to-1,
 .a11y-mode #btn-back-to-2,
 .a11y-mode #btn-back-to-3,
-.a11y-mode #btn-back-to-3-from-variants {
+.a11y-mode #btn-back-to-3-from-variants,
+.a11y-mode #btn-result-subjects,
+.a11y-mode #btn-report-cancel,
+.a11y-mode #btn-ai-close {
     background-color: #afb7c4 !important; /* базовый серый цвет */
     color: #1f2937 !important; /* темный текст */
     border-color: #000000 !important; /* цвет бордера */
@@ -919,7 +924,10 @@ body.a11y-mode {
 .a11y-mode #btn-back-to-1:hover,
 .a11y-mode #btn-back-to-2:hover,
 .a11y-mode #btn-back-to-3:hover,
-.a11y-mode #btn-back-to-3-from-variants:hover {
+.a11y-mode #btn-back-to-3-from-variants:hover,
+.a11y-mode #btn-result-subjects:hover,
+.a11y-mode #btn-report-cancel:hover,
+.a11y-mode #btn-ai-close:hover {
     background-color: #8a919c !important; /* цвет при наведении из обычной версии */
 }
 
