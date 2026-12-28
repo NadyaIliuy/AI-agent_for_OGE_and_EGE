@@ -1444,6 +1444,174 @@ def get_matching_prompt_rule(source_task):
         + (matched_hint + " " if matched_hint else "")
     )
 
+def _svg_esc(val):
+    return (
+        str(val or "")
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
+
+def build_ai_diagram_svg(diagram):
+    if not isinstance(diagram, dict):
+        return ""
+    dtype = str(diagram.get("type", "")).strip().lower()
+
+    if dtype == "number_line":
+        x_min, x_max = float(diagram.get("min", -5)), float(diagram.get("max", 5))
+        if x_max <= x_min:
+            x_min, x_max = -5.0, 5.0
+        w, h, pad, y = 420, 120, 36, 66
+        sx = lambda v: pad + (float(v) - x_min) / (x_max - x_min) * (w - 2 * pad)
+        parts = [
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}">',
+            '<rect width="100%" height="100%" fill="#ffffff"/>',
+            f'<line x1="{pad-14}" y1="{y}" x2="{w-pad+14}" y2="{y}" stroke="#0f172a" stroke-width="2"/>',
+            f'<polygon points="{w-pad+18},{y} {w-pad+8},{y-5} {w-pad+8},{y+5}" fill="#0f172a"/>',
+        ]
+        for iv in (diagram.get("intervals") or []):
+            a = x_min if iv.get("from") is None else max(x_min, float(iv["from"]))
+            b = x_max if iv.get("to") is None else min(x_max, float(iv["to"]))
+            xa, xb = sx(a), sx(b)
+            parts.append(f'<line x1="{xa:.1f}" y1="{y}" x2="{xb:.1f}" y2="{y}" stroke="#4373db" stroke-width="5"/>')
+            hx = xa + 6
+            while hx < xb - 2:
+                parts.append(f'<line x1="{hx:.1f}" y1="{y}" x2="{hx+7:.1f}" y2="{y-14}" stroke="#4373db" stroke-width="1.5"/>')
+                hx += 9
+        for tick in (diagram.get("ticks") or []):
+            tx = sx(tick)
+            parts.append(f'<line x1="{tx:.1f}" y1="{y-5}" x2="{tx:.1f}" y2="{y+5}" stroke="#64748b" stroke-width="1.5"/>')
+            parts.append(f'<text x="{tx:.1f}" y="{y+24}" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#334155">{_svg_esc(tick)}</text>')
+        for pt in (diagram.get("points") or []):
+            px = sx(pt.get("x", 0))
+            fill = "#ffffff" if pt.get("hollow") else "#4373db"
+            parts.append(f'<circle cx="{px:.1f}" cy="{y}" r="5.5" fill="{fill}" stroke="#1e40af" stroke-width="2"/>')
+            if pt.get("label", "") != "":
+                parts.append(f'<text x="{px:.1f}" y="{y-14}" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="700" fill="#1e40af">{_svg_esc(pt["label"])}</text>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "grid_polygon":
+        cols = max(3, min(14, int(diagram.get("cols", 8))))
+        rows = max(3, min(12, int(diagram.get("rows", 6))))
+        cell, pad = 34, 24
+        w, h = cols * cell + 2 * pad, rows * cell + 2 * pad
+        parts = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        for c in range(cols + 1):
+            x = pad + c * cell
+            parts.append(f'<line x1="{x}" y1="{pad}" x2="{x}" y2="{h-pad}" stroke="#cbd5e1" stroke-width="1"/>')
+        for r in range(rows + 1):
+            y = pad + r * cell
+            parts.append(f'<line x1="{pad}" y1="{y}" x2="{w-pad}" y2="{y}" stroke="#cbd5e1" stroke-width="1"/>')
+        verts = diagram.get("vertices") or []
+        if len(verts) >= 3:
+            pts_str = " ".join(f"{pad + float(v[0]) * cell:.1f},{h - pad - float(v[1]) * cell:.1f}" for v in verts)
+            parts.append(f'<polygon points="{pts_str}" fill="rgba(67,115,219,0.22)" stroke="#1e40af" stroke-width="2.5"/>')
+            for v in verts:
+                parts.append(f'<circle cx="{pad + float(v[0]) * cell:.1f}" cy="{h - pad - float(v[1]) * cell:.1f}" r="3.5" fill="#1e40af"/>')
+        parts.append("</svg>")
+        return "".join(parts)
+    if dtype == "plot":
+        x_min, x_max = float(diagram.get("x_min", -4)), float(diagram.get("x_max", 4))
+        y_min, y_max = float(diagram.get("y_min", -4)), float(diagram.get("y_max", 4))
+        if x_max <= x_min: x_min, x_max = -4.0, 4.0
+        if y_max <= y_min: y_min, y_max = -4.0, 4.0
+        w, h, pad = 380, 260, 38
+        sx = lambda v: pad + (float(v) - x_min) / (x_max - x_min) * (w - 2 * pad)
+        sy = lambda v: h - pad - (float(v) - y_min) / (y_max - y_min) * (h - 2 * pad)
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        x_step = max(0.5, float(diagram.get("x_step", max(1, round((x_max - x_min) / 6)))))
+        y_step = max(0.5, float(diagram.get("y_step", max(1, round((y_max - y_min) / 5)))))
+        xv = x_min
+        while xv <= x_max + 1e-6:
+            px = sx(xv)
+            parts.append(f'<line x1="{px:.1f}" y1="{pad}" x2="{px:.1f}" y2="{h-pad}" stroke="#e2e8f0" stroke-width="1"/>')
+            lbl = int(xv) if abs(xv - round(xv)) < 1e-6 else round(xv, 1)
+            parts.append(f'<text x="{px:.1f}" y="{h-pad+16}" text-anchor="middle" font-family="sans-serif" font-size="11" fill="#475569">{lbl}</text>')
+            xv += x_step
+        yv = y_min
+        while yv <= y_max + 1e-6:
+            py = sy(yv)
+            parts.append(f'<line x1="{pad}" y1="{py:.1f}" x2="{w-pad}" y2="{py:.1f}" stroke="#e2e8f0" stroke-width="1"/>')
+            lbl = int(yv) if abs(yv - round(yv)) < 1e-6 else round(yv, 1)
+            parts.append(f'<text x="{pad-8}" y="{py+4:.1f}" text-anchor="end" font-family="sans-serif" font-size="11" fill="#475569">{lbl}</text>')
+            yv += y_step
+        ax_y = sy(0) if y_min <= 0 <= y_max else h - pad
+        ax_x = sx(0) if x_min <= 0 <= x_max else pad
+        parts.append(f'<line x1="{pad}" y1="{ax_y:.1f}" x2="{w-pad+10}" y2="{ax_y:.1f}" stroke="#0f172a" stroke-width="2"/>')
+        parts.append(f'<line x1="{ax_x:.1f}" y1="{h-pad}" x2="{ax_x:.1f}" y2="{pad-10}" stroke="#0f172a" stroke-width="2"/>')
+        parts.append(f'<text x="{w-pad+14}" y="{ax_y+4:.1f}" font-family="sans-serif" font-size="13" font-weight="700" fill="#0f172a">{_svg_esc(diagram.get("x_label", "x"))}</text>')
+        parts.append(f'<text x="{ax_x+8:.1f}" y="{pad-12}" font-family="sans-serif" font-size="13" font-weight="700" fill="#0f172a">{_svg_esc(diagram.get("y_label", "y"))}</text>')
+        pts = diagram.get("points") or []
+        if len(pts) >= 2:
+            poly = " ".join(f"{sx(p[0]):.1f},{sy(p[1]):.1f}" for p in pts)
+            parts.append(f'<polyline points="{poly}" fill="none" stroke="#4373db" stroke-width="3"/>')
+            for p in pts:
+                parts.append(f'<circle cx="{sx(p[0]):.1f}" cy="{sy(p[1]):.1f}" r="4" fill="#1e40af"/>')
+        parts.append("</svg>")
+        return "".join(parts)
+ 
+    if dtype == "triangle":
+        right = bool(diagram.get("right_angle", False))
+        w, h = 360, 230
+        A, B, C = (65, 190), (295, 190), ((65, 45) if right else (175, 42))
+        labels = diagram.get("vertices") or ["A", "B", "C"]
+        sides = diagram.get("sides") or {}
+        parts = [
+            f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>',
+            f'<polygon points="{A[0]},{A[1]} {B[0]},{B[1]} {C[0]},{C[1]}" fill="rgba(67,115,219,0.12)" stroke="#1e40af" stroke-width="2.5"/>',
+        ]
+        if right:
+            parts.append(f'<polyline points="{A[0]},{A[1]-16} {A[0]+16},{A[1]-16} {A[0]+16},{A[1]}" fill="none" stroke="#1e40af" stroke-width="1.8"/>')
+        for (px, py), lbl in zip([(A[0]-18, A[1]+16), (B[0]+10, B[1]+16), (C[0]-4, C[1]-12)], labels[:3]):
+            parts.append(f'<text x="{px}" y="{py}" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f172a">{_svg_esc(lbl)}</text>')
+        for key, (mx, my) in (("bottom", ((A[0]+B[0])/2, A[1]+22)), ("left", ((A[0]+C[0])/2 - 18, (A[1]+C[1])/2)), ("right", ((B[0]+C[0])/2 + 18, (B[1]+C[1])/2 - 4))):
+            if sides.get(key):
+                parts.append(f'<text x="{mx:.0f}" y="{my:.0f}" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="600" fill="#1e40af">{_svg_esc(sides[key])}</text>')
+        parts.append("</svg>")
+        return "".join(parts)
+ 
+    if dtype == "svg":
+        raw = str(diagram.get("svg", "")).strip()
+        if raw.startswith("<svg") and raw.endswith("</svg>"):
+            if "xmlns=" not in raw[:120]:
+                raw = raw.replace("<svg", '<svg', 1)
+            return raw
+    return ""
+ 
+def render_ai_media(diagram):
+    box = document.querySelector("#ai-task-media")
+    if box is None:
+        return
+    box.innerHTML = ""
+    box.classList.remove("media-single")
+    box.classList.add("hidden")
+    try:
+        svg_str = build_ai_diagram_svg(diagram)
+    except Exception:
+        svg_str = ""
+    if not svg_str:
+        return
+    fig = document.createElement("figure")
+    fig.classList.add("task-figure")
+    img = document.createElement("img")
+    img.src = "data:image/svg+xml;charset=utf-8," + quote(svg_str)
+    img.alt = "Чертёж к заданию от ИИ"
+    img.classList.add("zoomable-img")
+    fig.appendChild(img)
+ 
+    zoom_btn = document.createElement("button")
+    zoom_btn.type = "button"
+    zoom_btn.classList.add("btn-img-zoom")
+    zoom_btn.setAttribute("title", "Увеличить чертёж")
+    zoom_btn.innerText = "🔍"
+    fig.appendChild(zoom_btn)
+ 
+    box.appendChild(fig)
+    box.classList.add("media-single")
+    box.classList.remove("hidden")
+
 async def generate_similar_task(source_entry):
   prev_statement = str((state.get("ai_task") or {}).get("statement", ""))
   history = list(state.get("ai_history") or [])
@@ -1486,6 +1654,19 @@ async def generate_similar_task(source_entry):
 
   ai_task = None
   last_exc = None
+  has_source_images = bool(source_task.get("images") or source_task.get("image_options"))
+  diagram_rule = ""
+  if has_source_images:
+        diagram_rule = (
+        "В исходной задаче есть рисунок/чертёж, поэтому ОБЯЗАТЕЛЬНО добавь в JSON поле diagram "
+        "для чертежа новой задачи (условие и ответ должны точно соответствовать этому чертежу!). "
+        "Выбери наиболее подходящий формат поля diagram: "
+        "1) числовая прямая: {\"type\":\"number_line\",\"min\":-5,\"max\":5,\"ticks\":[-2,0,1,3],\"points\":[{\"x\":-1,\"label\":\"a\",\"hollow\":false}],\"intervals\":[{\"from\":-1,\"to\":3}]} "
+        "2) фигура на клетках: {\"type\":\"grid_polygon\",\"cols\":8,\"rows\":6,\"vertices\":[[1,1],[6,1],[4,5]]} "
+        "3) график: {\"type\":\"plot\",\"x_min\":0,\"x_max\":6,\"y_min\":0,\"y_max\":12,\"x_label\":\"t, с\",\"y_label\":\"v, м/с\",\"points\":[[0,0],[2,6],[5,6]]} "
+        "4) треугольник: {\"type\":\"triangle\",\"right_angle\":true,\"vertices\":[\"C\",\"B\",\"A\"],\"sides\":{\"bottom\":\"8\",\"left\":\"6\",\"right\":\"?\"}} "
+        "5) если ни один шаблон не подходит: {\"type\":\"svg\",\"svg\":\"<svg viewBox='0 0 360 220'>...</svg>\"} (простой чёткий чертёж без двойных кавычек внутри). "
+        )
   for attempt in range(3):
       variation = random.randint(1, 100000)
       print(f"[AI] Попытка {attempt + 1}, вариация {variation}, в истории {len(history)} задач")
@@ -1499,6 +1680,7 @@ async def generate_similar_task(source_entry):
               "Не повторяй эти предыдущие условия:\n" + history_text
               if history_text else ""
           )
+          + diagram_rule
           + matching_rule
           + "Верни ТОЛЬКО валидный JSON без лишнего текста с полями: "
           "topic, statement (полный текст условия), answer_key (короткий ответ в формате ОГЭ), "
@@ -1513,7 +1695,7 @@ async def generate_similar_task(source_entry):
               AI_PROXY_URL,
               method="POST",
               headers={"Content-Type": "application/json"},
-              body=json.dumps({"prompt": prompt, "question": sample_task}, ensure_ascii=False),
+              body=json.dumps({"prompt": prompt, "question": sample_task, "max_tokens": 1200 if has_source_images else 600}, ensure_ascii=False),
           )
           data = await resp.json()
 
@@ -1551,6 +1733,7 @@ async def generate_similar_task(source_entry):
   state["ai_task"] = ai_task
 
   render_task_statement(document.querySelector("#ai-task-statement"), str(ai_task["statement"]))
+  render_ai_media(ai_task.get("diagram"))
   document.querySelector("#ai-answer-input").value = ""
 
   res_el = document.querySelector("#ai-check-result")
@@ -1659,6 +1842,10 @@ document.querySelector("#btn-ai-check").addEventListener("click", p_ai_check)
 document.querySelector("#btn-ai-another").addEventListener("click", p_ai_another)
 document.querySelector("#btn-ai-close").addEventListener("click", p_ai_close)
 window.addEventListener("storage", p_storage_sync)
+
+ai_media = document.querySelector("#ai-task-media")
+if ai_media is not None:
+    ai_media.addEventListener("click", p_media_click)
 
 params = URLSearchParams.new(window.location.search)
 if params.get("mode") == "ai":
