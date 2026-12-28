@@ -904,7 +904,7 @@ body.a11y-mode {
     padding: 0.7em 1.5em;
 }
 
-.a11y-mode .btn-subject:not(.btn-inactive) {
+.a11y-mode .btn-subject:not(.inactive) {
     font-size: 1.3em !important;
 }
 
@@ -1045,7 +1045,7 @@ body.a11y-mode .img-options-hint {
 }
 
 /* 1) Чёрная обводка всего окна */
-.a11y-mode #report-modal {
+.a11y-mode .report-modal-card {
   border: 3px solid #000000;
 }
 
@@ -1068,7 +1068,7 @@ body.a11y-mode .img-options-hint {
 }
 
 /* Заголовок задания и строка ответа в разборе ошибок — крупнее в режиме для слабовидящих */
-.a11y-mode div:has(> .result-explanation) :not(button):not(button *):not(img):not(.result-explanation):not(.result-explanation *) {
+.a11y-mode .result-item > div:not(.result-explanation):not(.result-thumbs) {
   font-size: 22px !important;
 }
 
@@ -1240,6 +1240,193 @@ body.a11y-mode .img-options-hint {
 /* Условие ИИ-задания — выравнивание по левому краю */
 #ai-task-statement {
   text-align: left;
+}
+
+/* --- БЛОК 2: Новогодняя тема и поздравление с ДР --- */
+body {
+    background: linear-gradient(180deg, #e0edff 0%, #f3f6fb 55%, #eef2ff 100%);
+}
+.ny-greeting {
+    margin: -6px 0 12px;
+    font-size: 14px;
+    font-weight: 600;
+    color: #2563eb;
+}
+.btn-bday {
+    display: block;
+    width: fit-content;
+    margin: 0 auto 14px;
+    background: linear-gradient(135deg, #7c3aed, #4373db);
+    color: #ffffff;
+    font-weight: 600;
+    border-radius: 999px;
+    padding: 9px 18px;
+    box-shadow: 0 6px 16px rgba(124, 58, 237, 0.25);
+}
+.btn-bday:hover {
+    background: linear-gradient(135deg, #6d28d9, #2259d1);
+}
+.bday-card {
+    border: 2px solid #c4b5fd;
+}
+.bday-subtitle {
+    margin: 0 0 10px;
+    font-size: 13px;
+    color: #475569;
+}
+#bday-from {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font-family: inherit;
+    font-size: 14px;
+}
+#btn-bday-send { background: #7c3aed; }
+#btn-bday-send:hover { background: #6d28d9; }
+#btn-bday-cancel { background: #afb7c4; color: #1f2937; }
+#btn-bday-cancel:hover { background: #8a919c; }
+
+.snow-layer {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 1;
+}
+.card {
+    position: relative;
+    z-index: 2;
+}
+.snowflake {
+    position: absolute;
+    top: -24px;
+    color: #93c5fd;
+    user-select: none;
+    animation: snowfall linear infinite;
+}
+@keyframes snowfall {
+    0% { transform: translateY(0) translateX(0); }
+    50% { transform: translateY(50vh) translateX(18px); }
+    100% { transform: translateY(105vh) translateX(-12px); }
+}
+.confetti-piece {
+    position: fixed;
+    top: -12px;
+    width: 9px;
+    height: 14px;
+    border-radius: 2px;
+    pointer-events: none;
+    z-index: 9999;
+    animation: confetti-fall ease-out forwards;
+}
+@keyframes confetti-fall {
+    0% { transform: translateY(0) rotate(0deg); opacity: 1; }
+    100% { transform: translateY(95vh) rotate(540deg); opacity: 0; }
+}
+body.a11y-mode {
+    background: #ffffff;
+}
+body.a11y-mode .snow-layer {
+    display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+    .snow-layer { display: none; }
+}
+
+/* --- БЛОК 3: Кнопка лупы 🔍 и реальное увеличение мелких картинок --- */
+.task-figure {
+    position: relative;
+}
+.task-figure .btn-img-zoom {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+}
+.img-option-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+}
+.img-option-header .img-option-badge {
+    margin-bottom: 0;
+}
+.btn-img-zoom {
+    margin: 0;
+    padding: 4px 8px;
+    font-size: 14px;
+    line-height: 1;
+    background: #eff6ff;
+    color: #1e40af;
+    border: 1px solid #bfdbfe;
+    border-radius: 8px;
+}
+.btn-img-zoom:hover {
+    background: #dbeafe;
+    border-color: #4373db;
+}
+.img-lightbox img {
+    min-width: min(460px, 84vw);
+    max-width: 92vw;
+    max-height: 82vh;
+    object-fit: contain;
+}
+
+/* --- БЛОК 4: Развёрнутый ответ и проверка через ИИ --- */
+.open-answer-hint {
+    margin: 10px 0 6px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: #f3e8ff;
+    border: 1px solid #d8b4fe;
+    color: #5b21b6;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+}
+#answer-textarea {
+    flex: 1;
+    min-width: 0;
+    font-family: inherit;
+    font-size: 15px;
+    padding: 10px 12px;
+    border: 1px solid #c4b5fd;
+    border-radius: 8px;
+    resize: vertical;
+}
+#answer-textarea:focus {
+    outline: none;
+    border-color: #7c3aed;
+    box-shadow: 0 0 0 3px rgba(124, 58, 237, 0.15);
+}
+#answer-textarea.saved {
+    background-color: #f5f3ff;
+    border-color: #7c3aed;
+}
+.result-item.open-task {
+    background: #faf5ff;
+    border-color: #d8b4fe;
+}
+.btn-ai-check-open {
+    margin-top: 8px;
+    margin-bottom: 0;
+    background-color: #7c3aed;
+    color: #ffffff;
+    font-size: 13px;
+    padding: 8px 12px;
+}
+.btn-ai-check-open:hover { background-color: #6d28d9; }
+.ai-open-feedback {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    font-size: 13px;
+    line-height: 1.5;
+    white-space: pre-line;
 }
 
 .hidden {

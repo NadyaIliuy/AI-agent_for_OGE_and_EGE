@@ -11,7 +11,7 @@
     <script type="module" src="https://pyscript.net/releases/2024.11.1/core.js"></script>
 
     <!-- Наши собственные стили оформления -->
-    <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./style.css?v=7" />
     <!-- KaTeX для красивого отображения формул \(...\) из базы ФИПИ -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
@@ -21,12 +21,16 @@
     
 <!-- СЛАЙД I: Стартовый экран -->
     <section id="slide-1" class="screen card">
-        <h1>Тренажёр для подготовки к ОГЭ и ЕГЭ</h1>
+        <h1>🎄 Тренажёр для подготовки к ОГЭ и ЕГЭ</h1>
+        <p class="ny-greeting">✨ С наступающим Новым годом! ✨</p>
         <p>Добро пожаловать!</p>
         <button id="btn-start">Начать</button>
         <p id="py-status">Подождите, мы загружаем задания...</p>
         <button id="btn-a11y" class="btn-a11y" type="button" aria-pressed="false" title="Включить режим для слабовидящих">
         👁 Версия для слабовидящих</button>
+        <button id="btn-bday" class="btn-bday" type="button">
+        🎂 Поздравить разработчика с ДР
+        </button>
         <a id="btn-feedback" class="feedback-link" href="https://forms.gle/bkappvyZwBeBsgdX7" target="_blank">
         💬 Оставить отзыв/предложить идею для улучшения
         </a>
@@ -111,9 +115,13 @@
         <div id="task-media" class="task-media hidden"></div>
         <div id="task-image-options" class="task-image-options hidden"></div>
 
+        <p id="open-answer-hint" class="open-answer-hint hidden">
+            📝 Задание с развёрнутым ответом: напишите решение своими словами — после завершения его проверит ИИ.
+        </p>
         <div class="answer-row">
             <label for="answer-input">Ответ:</label>
             <input type="text" id="answer-input" placeholder="Введите ответ" />
+            <textarea id="answer-textarea" class="hidden" rows="4" placeholder="Опишите ход решения и вывод своими словами..."></textarea>
             <button id="btn-save-answer">Сохранить ответ</button>
         </div>
         <p id="save-result" class="result-message"></p>
@@ -161,7 +169,7 @@
         <p id="ai-status" class="ai-status"></p>
 
         <div id="ai-task-box" class="hidden">
-            <p id="ai-task-statement"></p>
+            <div id="ai-task-statement" class="task-statement"></div>
 
             <div class="answer-row">
                 <label for="ai-answer-input">Ответ:</label>
@@ -239,6 +247,26 @@
 
     <!-- Увеличение картинки по клику -->
      <!-- Модальное окно «Сообщить об ошибке» -->
+    <!-- Новогодний снег (автоматически скрыт в режиме для слабовидящих) -->
+ <div id="snow-layer" class="snow-layer" aria-hidden="true"></div>
+
+ <!-- Модальное окно «Поздравить разработчика с ДР» -->
+    <div id="bday-modal" class="report-modal hidden">
+     <div class="report-modal-card bday-card">
+         <h3>🎂 С днём рождения, разработчик!</h3>
+         <p class="bday-subtitle">28 декабря у автора тренажёра день рождения — напишите пару тёплых слов 🎉</p>
+         <label class="report-label" for="bday-from">От кого (имя):</label>
+         <input type="text" id="bday-from" maxlength="60" placeholder="Например: Аня из 9А" />
+         <label class="report-label" for="bday-message">Поздравление:</label>
+         <textarea id="bday-message" rows="3" maxlength="500" placeholder="С днём рождения! Желаю..."></textarea>
+         <p id="bday-status" class="report-status"></p>
+         <div class="report-actions">
+             <button id="btn-bday-send" type="button">🎉 Отправить</button>
+             <button id="btn-bday-cancel" type="button">Закрыть</button>
+         </div>
+     </div>
+    </div>
+
     <div id="report-modal" class="report-modal hidden">
     <div class="report-modal-card">
         <h3>🚩 Сообщить об ошибке в задании</h3>
@@ -292,6 +320,37 @@
         })();
 
         // Мост JS <-> Python: превращает \(x^2\) в красивые формулы
+        // Новогодние снежинки (лёгкий фон без нагрузки)
+     (function() {
+         const layer = document.getElementById("snow-layer");
+         if (!layer) return;
+         for (let i = 0; i < 24; i++) {
+             const flake = document.createElement("span");
+             flake.className = "snowflake";
+             flake.textContent = i % 3 === 0 ? "❄" : "•";
+             flake.style.left = (Math.random() * 100) + "vw";
+             flake.style.fontSize = (10 + Math.random() * 12) + "px";
+             flake.style.opacity = (0.35 + Math.random() * 0.5).toFixed(2);
+             flake.style.animationDuration = (7 + Math.random() * 9).toFixed(1) + "s";
+             flake.style.animationDelay = (-Math.random() * 12).toFixed(1) + "s";
+             layer.appendChild(flake);
+         }
+     })();
+
+     // Конфетти после отправки поздравления с ДР
+     window.launchConfetti = function() {
+         const colors = ["#4373db", "#7c3aed", "#f59e0b", "#10b981", "#ec4899"];
+         for (let i = 0; i < 36; i++) {
+             const p = document.createElement("span");
+             p.className = "confetti-piece";
+             p.style.left = (20 + Math.random() * 60) + "vw";
+             p.style.background = colors[i % colors.length];
+             p.style.animationDuration = (1.2 + Math.random() * 1.2).toFixed(2) + "s";
+             p.style.transform = "rotate(" + Math.floor(Math.random() * 360) + "deg)";
+             document.body.appendChild(p);
+             setTimeout(function() { p.remove(); }, 2600);
+         }
+     };
         window.openLightbox = function(src) {
             const box = document.getElementById("img-lightbox");
             const pic = document.getElementById("img-lightbox-pic");
@@ -319,7 +378,7 @@
         };
     </script>
 
-    <script type="py" src="./main.py?v=5" config="./pyscript.toml?v=5"></script>
+    <script type="py" src="./main.py?v=7" config="./pyscript.toml?v=7"></script>
 
 </body>
 </html>
