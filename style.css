@@ -1494,6 +1494,17 @@ body.a11y-mode .open-answer-hint {
     text-align: left;
 }
 
+/* Вертикальная надпись «Десятки» в таблице квадратов */
+.squares-table .tens-label {
+    width: 24px;
+    font-weight: 600;
+}
+.squares-table .tens-label span {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    display: inline-block;
+}
+
 .hidden {
     display: none;
 }
