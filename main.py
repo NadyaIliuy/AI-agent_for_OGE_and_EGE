@@ -2,6 +2,8 @@ import asyncio
 import json
 import random
 import re
+import time
+import math
 from urllib.parse import quote
 from pyscript import document
 from pyscript.ffi import create_proxy
@@ -174,6 +176,8 @@ def start_variant(exam, subject, variant_id=None):
     }
     state["current_index"] = 0
     state["answers"] = {}
+    state["started_at"] = time.time()
+
 
     badge = document.querySelector("#variant-badge")
     if badge is not None:
@@ -358,9 +362,14 @@ def render_variants_picker():
             sub = document.createElement("span")
             sub.classList.add("variant-card-sub")
             if rec:
-                sub.innerText = f"{rec.get('correct', 0)}/{rec.get('graded', 0)} ({rec.get('percent', 0)}%)"
+                sub_text = f"{rec.get('correct', 0)}/{rec.get('graded', 0)} ({rec.get('percent', 0)}%)"
+                ts = rec.get("time_spent", 0)
+                if ts:
+                    sub_text += f" • {format_time_short(ts)}"
+                sub.innerText = sub_text
             else:
                 sub.innerText = f"{item['ready_count']} зад."
+
             btn.appendChild(sub)
             grid.appendChild(btn)
 
@@ -1028,6 +1037,13 @@ def format_time(seconds):
     s = seconds % 60
     return f"{h:02d}:{m:02d}:{s:02d}"
 
+def format_time_short(seconds):
+    m, s = divmod(int(seconds), 60)
+    h, m = divmod(m, 60)
+    if h:
+        return f"{h}:{m:02d}:{s:02d}"
+    return f"{m} мин {s} с"
+
 def start_timer():
     global current_time_seconds, timer_interval
 
@@ -1237,6 +1253,9 @@ def finish_training(event=None):
 
     wrong_count = graded_total - correct_count
     percent = round(correct_count / graded_total * 100) if graded_total > 0 else 0
+    started_at = state.get("started_at")
+    time_spent = max(0, int(time.time() - started_at)) if started_at else 0
+
 
     if state.get("mode") == "variant" and state.get("exam") and state.get("subject"):
         progress = load_variant_progress()
@@ -1247,6 +1266,7 @@ def finish_training(event=None):
             "correct": correct_count,
             "graded": graded_total,
             "percent": percent,
+            "time_spent": time_spent
         }
         save_variant_progress(progress)
 
@@ -1255,6 +1275,16 @@ def finish_training(event=None):
     document.querySelector("#stat-answered").innerText = f"Решено: {answered_count} из {total}"
     document.querySelector("#stat-correct").innerText = f"Верно: {correct_count}"
     document.querySelector("#stat-wrong").innerText = f"Ошибок: {wrong_count}"
+
+    wrong_el = document.querySelector("#stat-wrong")
+    stat_time = document.querySelector("#stat-time")
+    if stat_time is None:
+        stat_time = document.createElement("div")
+        stat_time.id = "stat-time"
+        stat_time.classList.add("stat-line")
+        wrong_el.parentElement.appendChild(stat_time)
+    stat_time.innerText = f"⏱ Время решения: {format_time_short(time_spent)}"
+
 
     if hasattr(window, "renderMath"):
         window.renderMath(details)
@@ -1308,6 +1338,8 @@ def start_mistakes_training(subject):
     }
     state["current_index"] = 0
     state["answers"] = {}
+    state["started_at"] = time.time()
+
 
     badge = document.querySelector("#variant-badge")
     if badge is not None:
@@ -1354,6 +1386,37 @@ def clean_ai_json(raw_text):
     if start != -1 and end != -1 and end > start:
         text = text[start : end + 1]
     return json.loads(text, strict=False)
+
+def looks_like_latex(text):
+    return any(tok in str(text) for tok in ("\\left", "\\begin{", "\\text{", "\\frac{", "\\quad", "\\sqrt", "\\le", "\\ge", "\\cdot"))
+
+def strip_latex(text):
+    t = str(text).replace("\r", "")
+    t = t.replace("\\\\", "\n").replace("\\n", "\n")
+    t = re.sub(r"\\(?:begin|end)\s*\{[^}]*\}", "", t)
+    t = re.sub(r"\\(?:text|mathrm|mathbf)\s*\{([^}]*)\}", r"\1", t)
+    t = re.sub(r"\\(?:text|mathrm)\s*", "", t)
+    t = t.replace("\\{", "{").replace("\\}", "}").replace("\\[", "[").replace("\\]", "]")
+    for a, b in (
+        ("\\leq", "<="), ("\\le", "<="),
+        ("\\geq", ">="), ("\\ge", ">="),
+        ("\\neq", "!="), ("\\ne", "!="),
+        ("\\cdot", "·"), ("\\times", "·"),
+        ("\\sqrt", "√"), ("\\pi", "π"), ("\\infty", "∞"),
+        ("\\pm", "±"), ("\\div", ":"), ("\\frac", "/"),
+    ):
+        t = t.replace(a, b)
+    t = re.sub(r"\^\s*\{?\s*\\?circ\s*\}?", "°", t)
+    t = t.replace("\\angle", " угол ")
+    t = t.replace("\\deg", "°")
+    t = re.sub(r"\\[A-Za-z]+", "", t)
+    t = re.sub(r"\^(?!\d)", "", t)
+    t = re.sub(r"(?m)^\s*[\[\]{}.,;]+\s*$", "", t)
+    t = re.sub(r"(?m)(?<=\d)\s*\.*\s*[\]\}]\s*$", "", t)
+    t = re.sub(r"(?m)^[\[\{]\s*(?=[0-9<>\-])", "", t)
+    t = t.replace("{", "").replace("}", "")
+    t = re.sub(r"(<|<=|>|>=)\s*[a-z]{2,4}(?=\s*\d)", r"\1", t)
+    return re.sub(r"\n{3,}", "\n\n", t).strip()
 
 def parse_ai_reply(raw_text):
     text = str(raw_text or "").strip()
@@ -1453,13 +1516,58 @@ def _svg_esc(val):
         .replace('"', "&quot;")
     )
 
+def _dgm_num(v, default=None):
+    try:
+        if v is None:
+            return default
+        if isinstance(v, bool):
+            return default
+        if isinstance(v, (int, float)):
+            return float(v)
+        s = str(v).strip().replace("\u2212", "-").replace("\u2013", "-").replace(",", ".")
+        return float(s)
+    except Exception:
+        return default
+
 def build_ai_diagram_svg(diagram):
     if not isinstance(diagram, dict):
         return ""
     dtype = str(diagram.get("type", "")).strip().lower()
 
+    _ALIASES = {
+        "numberline": "number_line", "coordinate_line": "number_line", "axis": "number_line",
+        "line": "number_line", "interval": "number_line", "inequality": "number_line",
+        "graph": "grid_graph", "function": "grid_graph", "parabola": "grid_graph", "linear_function": "grid_graph",
+        "circle": "circle_geo", "circle_points": "circle_geo",
+        "square_in_circle": "circle_around_square", "circumscribed_square": "circle_around_square",
+        "inscribed_square": "circle_in_square", "square_circle": "circle_in_square",
+        "circle_around_triangle": "circle_triangle", "triangle_in_circle": "circle_triangle",
+        "circle_in_triangle": "circle_triangle", "inscribed_triangle": "circle_triangle",
+        "polygon": "grid_polygon", "figure": "grid_polygon",
+        "chart": "bar_chart", "diagram": "bar_chart", "barchart": "bar_chart",
+        "pie": "pie_chart", "piechart": "pie_chart",
+        "floorplan": "floor_plan", "plan": "floor_plan", "apartment": "floor_plan",
+        "sheets": "sheet_cut", "paper": "sheet_cut", "paper_cut": "sheet_cut",
+        "tire": "tire_mark", "wheel": "tire_mark", "venn": "venn", "euler": "venn",
+        "angles": "angle_lines", "crossing_lines": "angle_lines",
+    }
+    dtype = _ALIASES.get(dtype, dtype)
+
+
+    def _arc_path(vx, vy, p1, p2, r_=26):
+        a1 = math.atan2(p1[1] - vy, p1[0] - vx)
+        a2 = math.atan2(p2[1] - vy, p2[0] - vx)
+        while a2 < a1:
+            a2 += 2 * math.pi
+        if a2 - a1 > math.pi:
+            a1, a2 = a2, a1 + 2 * math.pi
+        q1 = (vx + r_ * math.cos(a1), vy + r_ * math.sin(a1))
+        q2 = (vx + r_ * math.cos(a2), vy + r_ * math.sin(a2))
+        return f'<path d="M {q1[0]:.1f} {q1[1]:.1f} A {r_} {r_} 0 0 1 {q2[0]:.1f} {q2[1]:.1f}" fill="none" stroke="#0f172a" stroke-width="2"/>'
+
     if dtype == "number_line":
-        x_min, x_max = float(diagram.get("min", -5)), float(diagram.get("max", 5))
+        x_min = _dgm_num(diagram.get("min"), -5.0)
+        x_max = _dgm_num(diagram.get("max"), 5.0)
         if x_max <= x_min:
             x_min, x_max = -5.0, 5.0
         w, h, pad, y = 420, 120, 36, 66
@@ -1471,24 +1579,53 @@ def build_ai_diagram_svg(diagram):
             f'<polygon points="{w-pad+18},{y} {w-pad+8},{y-5} {w-pad+8},{y+5}" fill="#0f172a"/>',
         ]
         for iv in (diagram.get("intervals") or []):
-            a = x_min if iv.get("from") is None else max(x_min, float(iv["from"]))
-            b = x_max if iv.get("to") is None else min(x_max, float(iv["to"]))
+            a = b = None
+            if isinstance(iv, dict):
+                a = _dgm_num(iv.get("from"), _dgm_num(iv.get("start"), _dgm_num(iv.get("left"))))
+                b = _dgm_num(iv.get("to"), _dgm_num(iv.get("end"), _dgm_num(iv.get("right"))))
+            elif isinstance(iv, (list, tuple)) and len(iv) == 2:
+                a, b = _dgm_num(iv[0]), _dgm_num(iv[1])
+            if a is None:
+                a = x_min
+            if b is None:
+                b = x_max
+            a, b = max(x_min, a), min(x_max, b)
+            if b <= a:
+                continue
             xa, xb = sx(a), sx(b)
             parts.append(f'<line x1="{xa:.1f}" y1="{y}" x2="{xb:.1f}" y2="{y}" stroke="#4373db" stroke-width="5"/>')
             hx = xa + 6
             while hx < xb - 2:
                 parts.append(f'<line x1="{hx:.1f}" y1="{y}" x2="{hx+7:.1f}" y2="{y-14}" stroke="#4373db" stroke-width="1.5"/>')
                 hx += 9
-        for tick in (diagram.get("ticks") or []):
+        ticks = []
+        for t in (diagram.get("ticks") or []):
+            tv = _dgm_num(t)
+            if tv is not None and x_min <= tv <= x_max:
+                ticks.append(tv)
+        if not ticks:
+            step = 1 if (x_max - x_min) <= 12 else 2
+            tv = math.ceil(x_min)
+            while tv <= x_max and len(ticks) < 14:
+                ticks.append(float(tv))
+                tv += step
+        shown_labels = []
+        for tick in ticks:
             tx = sx(tick)
             parts.append(f'<line x1="{tx:.1f}" y1="{y-5}" x2="{tx:.1f}" y2="{y+5}" stroke="#64748b" stroke-width="1.5"/>')
-            parts.append(f'<text x="{tx:.1f}" y="{y+24}" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#334155">{_svg_esc(tick)}</text>')
+            if all(abs(tx - px) >= 34 for px in shown_labels):
+                parts.append(f'<text x="{tx:.1f}" y="{y+24}" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#334155">{_svg_esc(_clean_num(tick))}</text>')
+                shown_labels.append(tx)
         for pt in (diagram.get("points") or []):
-            px = sx(pt.get("x", 0))
-            fill = "#ffffff" if pt.get("hollow") else "#4373db"
-            parts.append(f'<circle cx="{px:.1f}" cy="{y}" r="5.5" fill="{fill}" stroke="#1e40af" stroke-width="2"/>')
-            if pt.get("label", "") != "":
-                parts.append(f'<text x="{px:.1f}" y="{y-14}" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="700" fill="#1e40af">{_svg_esc(pt["label"])}</text>')
+            if isinstance(pt, dict):
+                pv = _dgm_num(pt.get("x"))
+                if pv is None or pv < x_min or pv > x_max:
+                    continue
+                px = sx(pv)
+                fill = "#ffffff" if pt.get("hollow") else "#4373db"
+                parts.append(f'<circle cx="{px:.1f}" cy="{y}" r="5.5" fill="{fill}" stroke="#1e40af" stroke-width="2"/>')
+                if str(pt.get("label", "")) != "":
+                    parts.append(f'<text x="{px:.1f}" y="{y-14}" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="700" fill="#1e40af">{_svg_esc(pt["label"])}</text>')
         parts.append("</svg>")
         return "".join(parts)
 
@@ -1512,7 +1649,8 @@ def build_ai_diagram_svg(diagram):
                 parts.append(f'<circle cx="{pad + float(v[0]) * cell:.1f}" cy="{h - pad - float(v[1]) * cell:.1f}" r="3.5" fill="#1e40af"/>')
         parts.append("</svg>")
         return "".join(parts)
-    if dtype == "plot":
+
+    if dtype in ("plot", "line_chart"):
         x_min, x_max = float(diagram.get("x_min", -4)), float(diagram.get("x_max", 4))
         y_min, y_max = float(diagram.get("y_min", -4)), float(diagram.get("y_max", 4))
         if x_max <= x_min: x_min, x_max = -4.0, 4.0
@@ -1544,34 +1682,568 @@ def build_ai_diagram_svg(diagram):
         parts.append(f'<text x="{w-pad+14}" y="{ax_y+4:.1f}" font-family="sans-serif" font-size="13" font-weight="700" fill="#0f172a">{_svg_esc(diagram.get("x_label", "x"))}</text>')
         parts.append(f'<text x="{ax_x+8:.1f}" y="{pad-12}" font-family="sans-serif" font-size="13" font-weight="700" fill="#0f172a">{_svg_esc(diagram.get("y_label", "y"))}</text>')
         pts = diagram.get("points") or []
-        if len(pts) >= 2:
+        curve = str(diagram.get("curve", "")).strip().lower()
+        if curve == "parabola":
+            aa = float(diagram.get("a", 1))
+            bb = float(diagram.get("b", 0))
+            cc = float(diagram.get("c", 0))
+            poly_pts = []
+            xx = x_min
+            while xx <= x_max + 1e-9:
+                yy = aa * xx * xx + bb * xx + cc
+                if y_min - (y_max - y_min) <= yy <= y_max + (y_max - y_min):
+                    poly_pts.append((xx, yy))
+                xx += (x_max - x_min) / 200
+            if len(poly_pts) >= 2:
+                poly = " ".join(f"{sx(p[0]):.1f},{sy(p[1]):.1f}" for p in poly_pts)
+                parts.append(f'<polyline points="{poly}" fill="none" stroke="#4373db" stroke-width="3"/>')
+        elif len(pts) >= 2:
             poly = " ".join(f"{sx(p[0]):.1f},{sy(p[1]):.1f}" for p in pts)
             parts.append(f'<polyline points="{poly}" fill="none" stroke="#4373db" stroke-width="3"/>')
             for p in pts:
                 parts.append(f'<circle cx="{sx(p[0]):.1f}" cy="{sy(p[1]):.1f}" r="4" fill="#1e40af"/>')
         parts.append("</svg>")
         return "".join(parts)
- 
+
     if dtype == "triangle":
         right = bool(diagram.get("right_angle", False))
         w, h = 360, 230
         A, B, C = (65, 190), (295, 190), ((65, 45) if right else (175, 42))
-        labels = diagram.get("vertices") or ["A", "B", "C"]
+        labels = list((diagram.get("vertices") or ["A", "B", "C"])[:3])
+        while len(labels) < 3:
+            labels.append("ABC"[len(labels)])
+        pos = dict(zip(labels, [A, B, C]))
+        for nm, coord in (("A", A), ("B", B), ("C", C)):
+            pos.setdefault(nm, coord)
         sides = diagram.get("sides") or {}
         parts = [
             f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>',
-            f'<polygon points="{A[0]},{A[1]} {B[0]},{B[1]} {C[0]},{C[1]}" fill="rgba(67,115,219,0.12)" stroke="#1e40af" stroke-width="2.5"/>',
+            f'<polygon points="{A[0]},{A[1]} {B[0]},{B[1]} {C[0]},{C[1]}" fill="rgba(67,115,219,0.08)" stroke="#0f172a" stroke-width="2.5"/>',
         ]
         if right:
-            parts.append(f'<polyline points="{A[0]},{A[1]-16} {A[0]+16},{A[1]-16} {A[0]+16},{A[1]}" fill="none" stroke="#1e40af" stroke-width="1.8"/>')
-        for (px, py), lbl in zip([(A[0]-18, A[1]+16), (B[0]+10, B[1]+16), (C[0]-4, C[1]-12)], labels[:3]):
-            parts.append(f'<text x="{px}" y="{py}" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f172a">{_svg_esc(lbl)}</text>')
-        for key, (mx, my) in (("bottom", ((A[0]+B[0])/2, A[1]+22)), ("left", ((A[0]+C[0])/2 - 18, (A[1]+C[1])/2)), ("right", ((B[0]+C[0])/2 + 18, (B[1]+C[1])/2 - 4))):
-            if sides.get(key):
-                parts.append(f'<text x="{mx:.0f}" y="{my:.0f}" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="600" fill="#1e40af">{_svg_esc(sides[key])}</text>')
+            parts.append(f'<polyline points="{A[0]},{A[1]-16} {A[0]+16},{A[1]-16} {A[0]+16},{A[1]}" fill="none" stroke="#0f172a" stroke-width="1.8"/>')
+        for ip in (diagram.get("inner_points") or []):
+            if not isinstance(ip, dict):
+                continue
+            nm = str(ip.get("name", "")).strip()
+            side = str(ip.get("side", "")).replace("–", "-").replace("—", "-")
+            pair = [s.strip() for s in side.split("-") if s.strip() in pos]
+            if not nm or len(pair) != 2:
+                continue
+            (x1, y1), (x2, y2) = pos[pair[0]], pos[pair[1]]
+            t = min(1.0, max(0.0, float(ip.get("t", 0.5))))
+            if abs(t - 0.5) < 0.15:
+                t = 0.5
+            if any(str(nm) in str(ts_) for ts_ in (diagram.get("tick_sides") or [])):
+                t = 0.5
+            px, py = x1 + (x2 - x1) * t, y1 + (y2 - y1) * t
+            pos[nm] = (px, py)
+            parts.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="3" fill="#0f172a"/>')
+            ly = py + 30 if py >= 150 else py - 12
+            lx = px
+            if py >= 150:
+                for vx, vy in ((A[0], A[1]), (B[0], B[1]), (C[0], C[1])):
+                    if abs(px - vx) < 34 and abs(py - vy) < 40:
+                        lx = px + (36 if px <= vx else -36)
+
+            parts.append(f'<text x="{lx:.1f}" y="{ly:.1f}" text-anchor="middle" font-family="serif" font-size="20" font-style="italic" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="6">{_svg_esc(nm)}</text>')
+
+        for seg in (diagram.get("segments") or []):
+            if isinstance(seg, (list, tuple)) and len(seg) == 2:
+                p1, p2 = pos.get(str(seg[0]).strip()), pos.get(str(seg[1]).strip())
+                if p1 and p2:
+                    parts.append(f'<line x1="{p1[0]:.1f}" y1="{p1[1]:.1f}" x2="{p2[0]:.1f}" y2="{p2[1]:.1f}" stroke="#0f172a" stroke-width="2.5"/>')
+        for ts_ in (diagram.get("tick_sides") or []):
+            pair = [s.strip() for s in str(ts_).split("-") if s.strip() in pos]
+            if len(pair) != 2:
+                continue
+            (x1, y1), (x2, y2) = pos[pair[0]], pos[pair[1]]
+            mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+            ln = math.hypot(x2 - x1, y2 - y1) or 1
+            ux, uy = (x2 - x1) / ln, (y2 - y1) / ln
+            parts.append(f'<line x1="{mx - uy * 7:.1f}" y1="{my + ux * 7:.1f}" x2="{mx + uy * 7:.1f}" y2="{my - ux * 7:.1f}" stroke="#0f172a" stroke-width="2.5"/>')
+        for am in (diagram.get("angle_marks") or []):
+            if not isinstance(am, dict):
+                continue
+            v = pos.get(str(am.get("at", "")).strip())
+            rays = [pos.get(str(r).strip()) for r in (am.get("rays") or [])]
+            if not v or not all(rays):
+                continue
+            parts.append(_arc_path(v[0], v[1], rays[0], rays[1]))
+        for (px, py), lbl in zip([(A[0]-18, A[1]+22), (B[0]+10, B[1]+22), (C[0]-4, C[1]-12)], labels[:3]):
+            parts.append(f'<text x="{px}" y="{py}" font-family="serif" font-size="22" font-style="italic" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="6">{_svg_esc(lbl)}</text>')
         parts.append("</svg>")
         return "".join(parts)
- 
+
+    if dtype == "grid_graph":
+        x_min, x_max = float(diagram.get("x_min", -5)), float(diagram.get("x_max", 5))
+        y_min, y_max = float(diagram.get("y_min", -5)), float(diagram.get("y_max", 5))
+        if x_max <= x_min: x_min, x_max = -5.0, 5.0
+        if y_max <= y_min: y_min, y_max = -5.0, 5.0
+        w, h, pad = 400, 400, 28
+        sx = lambda v: pad + (float(v) - x_min) / (x_max - x_min) * (w - 2 * pad)
+        sy = lambda v: h - pad - (float(v) - y_min) / (y_max - y_min) * (h - 2 * pad)
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        xv = math.ceil(x_min)
+        while xv <= x_max:
+            parts.append(f'<line x1="{sx(xv):.1f}" y1="{pad}" x2="{sx(xv):.1f}" y2="{h-pad}" stroke="#94a3b8" stroke-width="1.2"/>')
+            xv += 1
+        yv = math.ceil(y_min)
+        while yv <= y_max:
+            parts.append(f'<line x1="{pad}" y1="{sy(yv):.1f}" x2="{w-pad}" y2="{sy(yv):.1f}" stroke="#94a3b8" stroke-width="1.2"/>')
+            yv += 1
+        ax_y = sy(0) if y_min <= 0 <= y_max else sy(y_min)
+        ax_x = sx(0) if x_min <= 0 <= x_max else sx(x_min)
+        parts.append(f'<line x1="{pad}" y1="{ax_y:.1f}" x2="{w-pad+12}" y2="{ax_y:.1f}" stroke="#0f172a" stroke-width="2.5"/>')
+        parts.append(f'<polygon points="{w-pad+20},{ax_y:.1f} {w-pad+8},{ax_y-5:.1f} {w-pad+8},{ax_y+5:.1f}" fill="#0f172a"/>')
+        parts.append(f'<line x1="{ax_x:.1f}" y1="{h-pad}" x2="{ax_x:.1f}" y2="{pad-12}" stroke="#0f172a" stroke-width="2.5"/>')
+        parts.append(f'<polygon points="{ax_x:.1f},{pad-20} {ax_x-5:.1f},{pad-8} {ax_x+5:.1f},{pad-8}" fill="#0f172a"/>')
+        parts.append(f'<text x="{ax_x-20:.1f}" y="{pad-6}" font-family="serif" font-size="22" font-style="italic" fill="#0f172a">y</text>')
+        parts.append(f'<text x="{w-pad+10}" y="{ax_y+24:.1f}" font-family="serif" font-size="22" font-style="italic" fill="#0f172a">x</text>')
+        parts.append(f'<text x="{ax_x-16:.1f}" y="{ax_y+20:.1f}" font-family="sans-serif" font-size="16" font-weight="700" fill="#0f172a">0</text>')
+        if x_min <= 1 <= x_max:
+            parts.append(f'<text x="{sx(1)+6:.1f}" y="{ax_y+20:.1f}" font-family="serif" font-size="20" fill="#1e40af">1</text>')
+        if y_min <= 1 <= y_max:
+            parts.append(f'<text x="{ax_x-28:.1f}" y="{sy(1)+7:.1f}" font-family="serif" font-size="20" fill="#1e40af">1</text>')
+        pts = diagram.get("points") or []
+        curve = str(diagram.get("curve", "")).strip().lower()
+        if curve == "parabola":
+            aa = float(diagram.get("a", 1))
+            bb = float(diagram.get("b", 0))
+            cc = float(diagram.get("c", 0))
+            poly_pts = []
+            xx = x_min
+            while xx <= x_max + 1e-9:
+                yy = aa * xx * xx + bb * xx + cc
+                if y_min - (y_max - y_min) <= yy <= y_max + (y_max - y_min):
+                    poly_pts.append((xx, yy))
+                xx += (x_max - x_min) / 200
+            if len(poly_pts) >= 2:
+                poly = " ".join(f"{sx(p[0]):.1f},{sy(p[1]):.1f}" for p in poly_pts)
+                parts.append(f'<polyline points="{poly}" fill="none" stroke="#0f172a" stroke-width="3"/>')
+        elif len(pts) >= 2:
+            (xa1, ya1), (xa2, ya2) = pts[0], pts[1]
+            if abs(float(xa2) - float(xa1)) > 1e-9:
+                k = (float(ya2) - float(ya1)) / (float(xa2) - float(xa1))
+                b0 = float(ya1) - k * float(xa1)
+                parts.append(f'<line x1="{sx(x_min):.1f}" y1="{sy(k*x_min+b0):.1f}" x2="{sx(x_max):.1f}" y2="{sy(k*x_max+b0):.1f}" stroke="#0f172a" stroke-width="3"/>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "circle_polygon":
+        n = max(3, min(12, int(diagram.get("sides", 4))))
+        w, h, cx, cy, r = 260, 260, 130, 130, 105
+        rot = float(diagram.get("rotation", 0))
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        parts.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="#0f172a" stroke-width="3"/>')
+        pts = [(cx + r * math.cos(rot + 2 * math.pi * i / n), cy - r * math.sin(rot + 2 * math.pi * i / n)) for i in range(n)]
+        poly = " ".join(f"{p[0]:.1f},{p[1]:.1f}" for p in pts)
+        parts.append(f'<polygon points="{poly}" fill="none" stroke="#0f172a" stroke-width="3"/>')
+        parts.append(f'<circle cx="{cx}" cy="{cy}" r="4" fill="#0f172a"/>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "circle_geo":
+        w, h = 340, 340
+        cx, cy, R = 170, 170, 132
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        parts.append(f'<circle cx="{cx}" cy="{cy}" r="{R}" fill="none" stroke="#0f172a" stroke-width="3"/>')
+        pos = {}
+        for p in (diagram.get("points") or []):
+            if not isinstance(p, dict):
+                continue
+            nm = str(p.get("name", "")).strip()
+            if not nm:
+                continue
+            if p.get("center"):
+                pos[nm] = (cx, cy)
+            else:
+                ang = math.radians(float(p.get("angle", 0)))
+                pos[nm] = (cx + R * math.cos(ang), cy - R * math.sin(ang))
+        pos.setdefault("O", (cx, cy))
+        for seg in (diagram.get("segments") or []):
+            if isinstance(seg, (list, tuple)) and len(seg) == 2:
+                p1, p2 = pos.get(str(seg[0]).strip()), pos.get(str(seg[1]).strip())
+                if p1 and p2:
+                    parts.append(f'<line x1="{p1[0]:.1f}" y1="{p1[1]:.1f}" x2="{p2[0]:.1f}" y2="{p2[1]:.1f}" stroke="#0f172a" stroke-width="2.5"/>')
+        for tg in (diagram.get("tangents") or []):
+            if not isinstance(tg, dict):
+                continue
+            pt = pos.get(str(tg.get("at", "")).strip())
+            if not pt:
+                continue
+            dx, dy = pt[0] - cx, pt[1] - cy
+            ln = math.hypot(dx, dy) or 1
+            tx, ty = -dy / ln, dx / ln
+            half = float(tg.get("length", 95)) / 2
+            parts.append(f'<line x1="{pt[0] - tx * half:.1f}" y1="{pt[1] - ty * half:.1f}" x2="{pt[0] + tx * half:.1f}" y2="{pt[1] + ty * half:.1f}" stroke="#0f172a" stroke-width="2.5"/>')
+        for am in (diagram.get("angle_marks") or []):
+            if not isinstance(am, dict):
+                continue
+            v = pos.get(str(am.get("at", "")).strip())
+            rays = [pos.get(str(r).strip()) for r in (am.get("rays") or [])]
+            if not v or not all(rays):
+                continue
+            parts.append(_arc_path(v[0], v[1], rays[0], rays[1]))
+        for nm, (px, py) in pos.items():
+            if nm == "O":
+                parts.append(f'<circle cx="{cx}" cy="{cy}" r="4" fill="#0f172a"/>')
+                parts.append(f'<text x="{cx - 16}" y="{cy + 20}" font-family="serif" font-size="20" font-style="italic" fill="#0f172a">O</text>')
+                continue
+            dx, dy = px - cx, py - cy
+            ln = math.hypot(dx, dy) or 1
+            parts.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="4" fill="#0f172a"/>')
+            parts.append(f'<text x="{px + dx / ln * 20:.1f}" y="{py + dy / ln * 20 + 6:.1f}" text-anchor="middle" font-family="serif" font-size="20" font-style="italic" fill="#0f172a">{_svg_esc(nm)}</text>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "circle_triangle":
+        mode = str(diagram.get("mode", "circumscribed")).strip().lower()
+        labels = [str(x) for x in (diagram.get("labels") or ["A", "B", "C"])]
+        while len(labels) < 3:
+            labels.append("ABC"[len(labels)])
+        w, h = 340, 300
+        A, B, C = (70, 225), (280, 225), (175, 70)
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        if mode == "inscribed":
+            ccx, ccy, rr = 175, 170, 52
+            parts.append(f'<polygon points="{A[0]},{A[1]} {B[0]},{B[1]} {C[0]},{C[1]}" fill="rgba(67,115,219,0.06)" stroke="#0f172a" stroke-width="2.5"/>')
+            parts.append(f'<circle cx="{ccx}" cy="{ccy}" r="{rr}" fill="none" stroke="#0f172a" stroke-width="3"/>')
+            parts.append(f'<circle cx="{ccx}" cy="{ccy}" r="4" fill="#0f172a"/>')
+        else:
+            ccx, ccy, rr = 175, 196, 126
+            parts.append(f'<circle cx="{ccx}" cy="{ccy}" r="{rr}" fill="none" stroke="#0f172a" stroke-width="3"/>')
+            parts.append(f'<polygon points="{A[0]},{A[1]} {B[0]},{B[1]} {C[0]},{C[1]}" fill="rgba(67,115,219,0.06)" stroke="#0f172a" stroke-width="2.5"/>')
+        for (px, py), lbl in [(A, labels[0]), (B, labels[1]), (C, labels[2])]:
+            dx = px - ccx
+            dy = py - ccy
+            ln = math.hypot(dx, dy) or 1
+            parts.append(f'<text x="{px + dx / ln * 24:.1f}" y="{py + dy / ln * 24 + 6:.1f}" text-anchor="middle" font-family="serif" font-size="22" font-style="italic" fill="#0f172a">{_svg_esc(lbl)}</text>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "circle_around_square":
+        w, h, pad = 280, 280, 16
+        cx = cy = w / 2
+        r = (w - 2 * pad) / 2 - 4
+        half = r / math.sqrt(2)
+        pts = [(cx - half, cy - half), (cx + half, cy - half), (cx + half, cy + half), (cx - half, cy + half)]
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        parts.append(f'<circle cx="{cx:.0f}" cy="{cy:.0f}" r="{r:.1f}" fill="none" stroke="#0f172a" stroke-width="3.5"/>')
+        poly = " ".join(f"{p[0]:.1f},{p[1]:.1f}" for p in pts)
+        parts.append(f'<polygon points="{poly}" fill="none" stroke="#0f172a" stroke-width="4"/>')
+        parts.append(f'<circle cx="{cx:.0f}" cy="{cy:.0f}" r="5" fill="#0f172a"/>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "circle_in_square":
+        w, h, pad = 280, 280, 16
+        size = w - 2 * pad
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        parts.append(f'<rect x="{pad}" y="{pad}" width="{size}" height="{size}" fill="none" stroke="#0f172a" stroke-width="4"/>')
+        parts.append(f'<circle cx="{w / 2:.0f}" cy="{h / 2:.0f}" r="{size / 2:.1f}" fill="none" stroke="#0f172a" stroke-width="3.5"/>')
+        parts.append(f'<circle cx="{w / 2:.0f}" cy="{h / 2:.0f}" r="5" fill="#0f172a"/>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "circle_in_trapezoid":
+        hb = float(diagram.get("base_bottom", 240)) / 2
+        ht = float(diagram.get("base_top", 140)) / 2
+        if hb <= ht:
+            hb, ht = max(hb, 1.0), max(min(ht, hb - 1.0), 1.0)
+        r_unit = math.sqrt(hb * ht)
+        w, h, pad = 340, 250, 18
+        scale = min((w - 2 * pad) / (2 * hb), (h - 2 * pad) / (2 * r_unit))
+        cx = w / 2
+        yt, yb = pad + 4, pad + 4 + 2 * r_unit * scale
+        cy = yt + r_unit * scale
+        rr = r_unit * scale
+        labels = [str(x) for x in (diagram.get("labels") or [])]
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        pts = [(cx - hb * scale, yb), (cx + hb * scale, yb), (cx + ht * scale, yt), (cx - ht * scale, yt)]
+        poly = " ".join(f"{p[0]:.1f},{p[1]:.1f}" for p in pts)
+        parts.append(f'<polygon points="{poly}" fill="none" stroke="#0f172a" stroke-width="3.5"/>')
+        parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{rr:.1f}" fill="none" stroke="#0f172a" stroke-width="3.5"/>')
+        parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="4.5" fill="#0f172a"/>')
+        if len(labels) == 4:
+            for (px, py), lbl in zip(pts, labels):
+                dx = -24 if px < cx else 24
+                dy = 26 if py == yb else -8
+                parts.append(f'<text x="{px + dx:.1f}" y="{py + dy:.1f}" text-anchor="middle" font-family="serif" font-size="22" font-style="italic" fill="#0f172a">{_svg_esc(lbl)}</text>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "pie_chart":
+        shares = [float(x) for x in (diagram.get("percents") or [25, 25, 25, 25])]
+        total = sum(shares) or 1
+        labels = [str(x) for x in (diagram.get("labels") or [])]
+        palette = ["#4373db", "#e8a33d", "#5fb57c", "#c65b7c", "#7d6bd8", "#d08770", "#59a8b5"]
+        w, h = 380, 300
+        cx, cy, R = 180, 140, 112
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        start = -90.0
+        for i, sh in enumerate(shares):
+            sweep = 360.0 * sh / total
+            end = start + sweep
+            x1 = cx + R * math.cos(math.radians(start))
+            y1 = cy + R * math.sin(math.radians(start))
+            x2 = cx + R * math.cos(math.radians(end))
+            y2 = cy + R * math.sin(math.radians(end))
+            large = 1 if sweep > 180 else 0
+            col = palette[i % len(palette)]
+            parts.append(f'<path d="M {cx:.1f} {cy:.1f} L {x1:.1f} {y1:.1f} A {R} {R} 0 {large} 1 {x2:.1f} {y2:.1f} Z" fill="{col}" fill-opacity="0.3" stroke="#0f172a" stroke-width="2"/>')
+            mid = math.radians((start + end) / 2)
+            lx = cx + R * 0.62 * math.cos(mid)
+            ly = cy + R * 0.62 * math.sin(mid)
+            pct = round(sh / total * 100)
+            parts.append(f'<text x="{lx:.1f}" y="{ly + 5:.1f}" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="700" fill="#0f172a">{pct}%</text>')
+            start = end
+        if labels:
+            ly0 = h - 16 * len(labels) - 8
+            for i, lb in enumerate(labels):
+                col = palette[i % len(palette)]
+                yy = ly0 + i * 16
+                parts.append(f'<rect x="12" y="{yy - 10}" width="12" height="12" fill="{col}" fill-opacity="0.35" stroke="#0f172a"/>')
+                parts.append(f'<text x="30" y="{yy}" font-family="sans-serif" font-size="13" fill="#0f172a">{_svg_esc(lb)}</text>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "bar_chart":
+        labels = [str(x) for x in (diagram.get("labels") or [])]
+        values = [float(x) for x in (diagram.get("values") or [5])]
+        w, h = 400, 280
+        pl, pr, pt_, pb = 50, 16, 26, 42
+        vmax = max(values) or 1
+        step = next((s for s in (1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000, 2000, 5000) if s * 5 >= vmax), vmax)
+        y_top = max(vmax * 1.15, step)
+        sy_ = lambda v: pb + (h - pb - pt_) * (1 - float(v) / y_top)
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        gv = 0.0
+        while gv <= y_top + 1e-9:
+            yy = sy_(gv)
+            parts.append(f'<line x1="{pl}" y1="{yy:.1f}" x2="{w - pr}" y2="{yy:.1f}" stroke="#e2e8f0" stroke-width="1"/>')
+            parts.append(f'<text x="{pl - 8}" y="{yy + 4:.1f}" text-anchor="end" font-family="sans-serif" font-size="12" fill="#475569">{_clean_num(gv)}</text>')
+            gv += step
+        parts.append(f'<line x1="{pl}" y1="{pt_ - 6}" x2="{pl}" y2="{h - pb}" stroke="#0f172a" stroke-width="2.5"/>')
+        parts.append(f'<line x1="{pl}" y1="{h - pb}" x2="{w - pr}" y2="{h - pb}" stroke="#0f172a" stroke-width="2.5"/>')
+        yl = str(diagram.get("y_label", ""))
+        if yl:
+            parts.append(f'<text x="{pl + 4}" y="16" font-family="sans-serif" font-size="13" fill="#334155">{_svg_esc(yl)}</text>')
+        n = len(values)
+        slot = (w - pr - pl) / n
+        bw = slot * 0.55
+        for i, v in enumerate(values):
+            bx = pl + slot * (i + 0.5) - bw / 2
+            by = sy_(v)
+            parts.append(f'<rect x="{bx:.1f}" y="{by:.1f}" width="{bw:.1f}" height="{(h - pb) - by:.1f}" fill="#4373db" fill-opacity="0.85" stroke="#1e40af" stroke-width="1.5"/>')
+            lb = labels[i] if i < len(labels) else ""
+            parts.append(f'<text x="{bx + bw / 2:.1f}" y="{h - pb + 18}" text-anchor="middle" font-family="sans-serif" font-size="13" fill="#0f172a">{_svg_esc(lb)}</text>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "venn":
+        labs = [str(x) for x in (diagram.get("labels") or ["A", "B"])]
+        while len(labs) < 2:
+            labs.append("B" if len(labs) == 1 else "C")
+        w, h = 380, 250
+        r, c1, c2 = 84, (142, 128), (228, 128)
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        parts.append(f'<rect x="8" y="8" width="{w - 16}" height="{h - 16}" fill="none" stroke="#0f172a" stroke-width="2"/>')
+        parts.append(f'<circle cx="{c1[0]}" cy="{c1[1]}" r="{r}" fill="#4373db" fill-opacity="0.14" stroke="#1e40af" stroke-width="2.5"/>')
+        parts.append(f'<circle cx="{c2[0]}" cy="{c2[1]}" r="{r}" fill="#e8a33d" fill-opacity="0.14" stroke="#b45309" stroke-width="2.5"/>')
+        parts.append(f'<text x="{c1[0]}" y="{c1[1] - r - 12}" text-anchor="middle" font-family="serif" font-size="22" font-style="italic" fill="#0f172a">{_svg_esc(labs[0])}</text>')
+        parts.append(f'<text x="{c2[0]}" y="{c2[1] - r - 12}" text-anchor="middle" font-family="serif" font-size="22" font-style="italic" fill="#0f172a">{_svg_esc(labs[1])}</text>')
+        for key, (nx, ny) in (("a", (c1[0] - 42, 134)), ("both", ((c1[0] + c2[0]) / 2, 134)), ("b", (c2[0] + 42, 134))):
+            if diagram.get(key) is not None:
+                parts.append(f'<text x="{nx:.0f}" y="{ny}" text-anchor="middle" font-family="sans-serif" font-size="17" font-weight="700" fill="#0f172a">{_svg_esc(diagram[key])}</text>')
+        if diagram.get("out") is not None:
+            parts.append(f'<text x="{w - 24}" y="34" text-anchor="end" font-family="sans-serif" font-size="17" font-weight="700" fill="#0f172a">{_svg_esc(diagram["out"])}</text>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "angle_lines":
+        mode = str(diagram.get("mode", "cross")).strip().lower()
+        w, h = 360, 240
+        labels = [str(x) for x in (diagram.get("labels") or [])]
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        if mode == "parallel":
+            y1, y2 = 70, 180
+            for yy in (y1, y2):
+                parts.append(f'<line x1="24" y1="{yy}" x2="{w - 24}" y2="{yy}" stroke="#0f172a" stroke-width="2.5"/>')
+            parts.append(f'<line x1="120" y1="{h - 16}" x2="240" y2="16" stroke="#0f172a" stroke-width="2.5"/>')
+            if len(labels) >= 2:
+                parts.append(f'<text x="{w - 34}" y="{y1 - 10}" font-family="serif" font-size="20" font-style="italic" fill="#0f172a">{_svg_esc(labels[0])}</text>')
+                parts.append(f'<text x="{w - 34}" y="{y2 - 10}" font-family="serif" font-size="20" font-style="italic" fill="#0f172a">{_svg_esc(labels[1])}</text>')
+        else:
+            cx0, cy0 = w / 2, h / 2
+            ang = math.radians(24)
+            dx = (w / 2 - 26) * math.cos(ang)
+            dy = dx * math.tan(ang)
+            parts.append(f'<line x1="{cx0 - dx:.1f}" y1="{cy0 - dy:.1f}" x2="{cx0 + dx:.1f}" y2="{cy0 + dy:.1f}" stroke="#0f172a" stroke-width="2.5"/>')
+            parts.append(f'<line x1="{cx0 - dx:.1f}" y1="{cy0 + dy:.1f}" x2="{cx0 + dx:.1f}" y2="{cy0 - dy:.1f}" stroke="#0f172a" stroke-width="2.5"/>')
+            parts.append(f'<circle cx="{cx0}" cy="{cy0}" r="4" fill="#0f172a"/>')
+            if labels:
+                ends = [(cx0 - dx - 12, cy0 - dy - 6), (cx0 + dx + 12, cy0 + dy + 14), (cx0 - dx - 12, cy0 + dy + 14), (cx0 + dx + 12, cy0 - dy - 6)]
+                for (px, py), lbl in zip(ends, labels[:4]):
+                    parts.append(f'<text x="{px:.0f}" y="{py:.0f}" font-family="serif" font-size="20" font-style="italic" fill="#0f172a">{_svg_esc(lbl)}</text>')
+        for at in (diagram.get("angle_texts") or []):
+            if isinstance(at, dict) and at.get("text"):
+                parts.append(f'<text x="{float(at.get("x", 40)):.0f}" y="{float(at.get("y", 40)):.0f}" font-family="sans-serif" font-size="16" fill="#0f172a">{_svg_esc(at["text"])}</text>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "cylinder":
+        w, h = 300, 300
+        cx = 150
+        rx, ry = 78, 24
+        yt, yb = 62, 226
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        parts.append(f'<line x1="{cx - rx}" y1="{yt}" x2="{cx - rx}" y2="{yb}" stroke="#0f172a" stroke-width="3"/>')
+        parts.append(f'<line x1="{cx + rx}" y1="{yt}" x2="{cx + rx}" y2="{yb}" stroke="#0f172a" stroke-width="3"/>')
+        parts.append(f'<ellipse cx="{cx}" cy="{yt}" rx="{rx}" ry="{ry}" fill="rgba(67,115,219,0.08)" stroke="#0f172a" stroke-width="3"/>')
+        parts.append(f'<path d="M {cx - rx} {yb} A {rx} {ry} 0 0 0 {cx + rx} {yb}" fill="none" stroke="#0f172a" stroke-width="3"/>')
+        parts.append(f'<path d="M {cx - rx} {yb} A {rx} {ry} 0 0 1 {cx + rx} {yb}" fill="none" stroke="#0f172a" stroke-width="1.5" stroke-dasharray="6 5"/>')
+        parts.append(f'<line x1="{cx}" y1="{yt}" x2="{cx + rx}" y2="{yt}" stroke="#0f172a" stroke-width="1.8" stroke-dasharray="5 4"/>')
+        rl = str(diagram.get("r_label", ""))
+        hl = str(diagram.get("h_label", ""))
+        if rl:
+            parts.append(f'<text x="{cx + rx / 2:.0f}" y="{yt - 8}" text-anchor="middle" font-family="serif" font-size="18" font-style="italic" fill="#1e40af">{_svg_esc(rl)}</text>')
+        if hl:
+            parts.append(f'<line x1="{cx + rx + 26}" y1="{yt}" x2="{cx + rx + 26}" y2="{yb}" stroke="#0f172a" stroke-width="1.5"/>')
+            parts.append(f'<text x="{cx + rx + 34}" y="{(yt + yb) / 2 + 6:.0f}" font-family="serif" font-size="18" font-style="italic" fill="#1e40af">{_svg_esc(hl)}</text>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "cone":
+        w, h = 320, 300
+        cx = 150
+        rx, ry = 95, 26
+        apex = (cx, 48)
+        yb = 226
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        parts.append(f'<line x1="{apex[0]}" y1="{apex[1]}" x2="{cx - rx}" y2="{yb}" stroke="#0f172a" stroke-width="3"/>')
+        parts.append(f'<line x1="{apex[0]}" y1="{apex[1]}" x2="{cx + rx}" y2="{yb}" stroke="#0f172a" stroke-width="3"/>')
+        parts.append(f'<path d="M {cx - rx} {yb} A {rx} {ry} 0 0 0 {cx + rx} {yb}" fill="none" stroke="#0f172a" stroke-width="3"/>')
+        parts.append(f'<path d="M {cx - rx} {yb} A {rx} {ry} 0 0 1 {cx + rx} {yb}" fill="none" stroke="#0f172a" stroke-width="1.5" stroke-dasharray="6 5"/>')
+        parts.append(f'<line x1="{cx}" y1="{apex[1]}" x2="{cx}" y2="{yb}" stroke="#0f172a" stroke-width="1.8" stroke-dasharray="5 4"/>')
+        parts.append(f'<line x1="{cx}" y1="{yb}" x2="{cx + rx}" y2="{yb}" stroke="#0f172a" stroke-width="1.8" stroke-dasharray="5 4"/>')
+        rl = str(diagram.get("r_label", ""))
+        hl = str(diagram.get("h_label", ""))
+        if rl:
+            parts.append(f'<text x="{cx + rx / 2:.0f}" y="{yb - 8}" text-anchor="middle" font-family="serif" font-size="18" font-style="italic" fill="#1e40af">{_svg_esc(rl)}</text>')
+        if hl:
+            parts.append(f'<text x="{cx + 10}" y="{(apex[1] + yb) / 2 + 6:.0f}" font-family="serif" font-size="18" font-style="italic" fill="#1e40af">{_svg_esc(hl)}</text>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "sheet_cut":
+        w, h = 440, 310
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        parts.append(f'<rect x="10" y="10" width="{w - 20}" height="{h - 20}" fill="none" stroke="#0f172a" stroke-width="3.5"/>')
+        xc = 10 + (w - 20) * float(diagram.get("cut_x", 0.55))
+        parts.append(f'<line x1="{xc:.0f}" y1="10" x2="{xc:.0f}" y2="{h - 10}" stroke="#64748b" stroke-width="2.5" stroke-dasharray="9 7"/>')
+        for yf in (float(diagram.get("cut_y1", 0.27)), float(diagram.get("cut_y2", 0.55))):
+            yy = 10 + (h - 20) * yf
+            parts.append(f'<line x1="10" y1="{yy:.0f}" x2="{xc:.0f}" y2="{yy:.0f}" stroke="#64748b" stroke-width="2.5" stroke-dasharray="9 7"/>')
+        for lbl, (tx, ty, ts) in {
+            "A5": (70, 80, 24),
+            "A4": (70, 132, 28),
+            "A3": (215, 132, 30),
+            "A2": (140, 255, 28),
+            "A1": (368, 170, 34),
+        }.items():
+            parts.append(f'<text x="{tx}" y="{ty}" text-anchor="middle" font-family="serif" font-size="{ts}" font-weight="700" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="4">{lbl}</text>')
+        parts.append(f'<ellipse cx="358" cy="160" rx="62" ry="118" fill="none" stroke="#0f172a" stroke-width="2.5"/>')
+        parts.append(f'<ellipse cx="358" cy="160" rx="44" ry="96" fill="none" stroke="#0f172a" stroke-width="2"/>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "tire_mark":
+        mark = str(diagram.get("marking", "195/65R15"))
+        w, h = 320, 330
+        cx, cy = w / 2, 175
+        R, r1, r2 = 135, 92, 78
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        parts.append(f'<circle cx="{cx}" cy="{cy}" r="{R}" fill="#141414"/>')
+        for i in range(40):
+            a = 2 * math.pi * i / 40
+            x1, y1 = cx + R * math.cos(a), cy - R * math.sin(a)
+            x2, y2 = cx + (R + 7) * math.cos(a), cy - (R + 7) * math.sin(a)
+            parts.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="#141414" stroke-width="5"/>')
+        parts.append(f'<circle cx="{cx}" cy="{cy}" r="{r1}" fill="#7d7d7d"/>')
+        parts.append(f'<circle cx="{cx}" cy="{cy}" r="{r2}" fill="#ffffff"/>')
+        parts.append(f'<text x="{cx}" y="{cy - 106:.0f}" text-anchor="middle" font-family="sans-serif" font-size="30" font-weight="700" fill="#ffffff">{_svg_esc(mark)}</text>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "tire_diagram":
+        w, h = 350, 290
+        cx, cy = 140, 130
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+
+        def _dbl_arrow(x1, y1, x2, y2, lbl="", lx=0, ly=0):
+            dx, dy = x2 - x1, y2 - y1
+            ln = math.hypot(dx, dy) or 1
+            ux, uy = dx / ln, dy / ln
+            px, py = -uy, ux
+            out = f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="#0f172a" stroke-width="1.5"/>'
+            for ex, ey, s in ((x1, y1, -1), (x2, y2, 1)):
+                bx, by = ex - s * ux * 9, ey - s * uy * 9
+                out += f'<polygon points="{ex:.1f},{ey:.1f} {bx + px * 3.5:.1f},{by + py * 3.5:.1f} {bx - px * 3.5:.1f},{by - px * 0:.1f},{by - py * 3.5:.1f}" fill="#0f172a"/>'
+            if lbl:
+                out += f'<text x="{lx:.1f}" y="{ly:.1f}" font-family="serif" font-size="20" font-style="italic" fill="#0f172a">{_svg_esc(lbl)}</text>'
+            return out
+
+        parts.append(f'<ellipse cx="{cx}" cy="{cy}" rx="58" ry="112" fill="none" stroke="#0f172a" stroke-width="5"/>')
+        parts.append(f'<ellipse cx="{cx}" cy="{cy}" rx="30" ry="82" fill="none" stroke="#0f172a" stroke-width="3.5"/>')
+        for i in range(12):
+            yy = cy - 100 + i * 18
+            parts.append(f'<line x1="{cx - 48}" y1="{yy:.1f}" x2="{cx - 14}" y2="{yy + 14:.1f}" stroke="#0f172a" stroke-width="4"/>')
+            parts.append(f'<line x1="{cx + 14}" y1="{yy:.1f}" x2="{cx + 48}" y2="{yy + 14:.1f}" stroke="#0f172a" stroke-width="4"/>')
+        parts.append(f'<circle cx="245" cy="{cy}" r="88" fill="none" stroke="#0f172a" stroke-width="2.5"/>')
+        parts.append(f'<circle cx="245" cy="{cy}" r="30" fill="#ffffff" stroke="#0f172a" stroke-width="2.5"/>')
+        for i in range(5):
+            a = 2 * math.pi * i / 5
+            parts.append(f'<circle cx="{245 + 16 * math.cos(a):.1f}" cy="{cy - 16 * math.sin(a):.1f}" r="4.5" fill="#0f172a"/>')
+        parts.append(_dbl_arrow(32, 18, 32, 242, "D", 16, 136))
+        parts.append(_dbl_arrow(95, 48, 95, 212, "d", 78, 136))
+        parts.append(_dbl_arrow(62, 18, 62, 48, "H", 44, 38))
+        parts.append(_dbl_arrow(62, 212, 62, 242, "H", 44, 240))
+        parts.append(_dbl_arrow(82, 256, 198, 256, "B", 132, 278))
+        mark = str(diagram.get("marking", ""))
+        if mark:
+            parts.append(f'<text x="{cx}" y="{cy - 92}" text-anchor="middle" font-family="sans-serif" font-size="15" font-weight="700" fill="#334155">{_svg_esc(mark)}</text>')
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "floor_plan":
+        cols = max(6, min(30, int(diagram.get("cols", 20))))
+        rows = max(4, min(24, int(diagram.get("rows", 14))))
+        cell, pad = 24, 12
+        w, h = cols * cell + 2 * pad, rows * cell + 2 * pad
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        for c in range(cols + 1):
+            x = pad + c * cell
+            parts.append(f'<line x1="{x}" y1="{pad}" x2="{x}" y2="{h-pad}" stroke="#cbd5e1" stroke-width="1"/>')
+        for r in range(rows + 1):
+            y = pad + r * cell
+            parts.append(f'<line x1="{pad}" y1="{y}" x2="{w-pad}" y2="{y}" stroke="#cbd5e1" stroke-width="1"/>')
+        for room in (diagram.get("rooms") or []):
+            if not isinstance(room, dict):
+                continue
+            x1, x2 = min(int(room.get("x1", 0)), int(room.get("x2", 1))), max(int(room.get("x1", 0)), int(room.get("x2", 1)))
+            y1, y2 = min(int(room.get("y1", 0)), int(room.get("y2", 1))), max(int(room.get("y1", 0)), int(room.get("y2", 1)))
+            px1, py1, px2, py2 = pad + x1*cell, pad + y1*cell, pad + x2*cell, pad + y2*cell
+            parts.append(f'<rect x="{px1}" y="{py1}" width="{px2-px1}" height="{py2-py1}" fill="none" stroke="#0f172a" stroke-width="4"/>')
+            lbl = str(room.get("label", ""))
+            if lbl:
+                rw, rh = px2 - px1, py2 - py1
+                fnt = int(min(16, max(9, min(rw / (len(lbl) * 0.62 + 2), rh / 2.4))))
+                parts.append(f'<text x="{(px1 + px2) / 2:.0f}" y="{(py1 + py2) / 2 + fnt * 0.35:.0f}" text-anchor="middle" font-family="sans-serif" font-size="{fnt}" font-weight="700" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="4">{_svg_esc(lbl)}</text>')
+
+        parts.append("</svg>")
+        return "".join(parts)
+
     if dtype == "svg":
         raw = str(diagram.get("svg", "")).strip()
         if raw.startswith("<svg") and raw.endswith("</svg>"):
@@ -1579,38 +2251,239 @@ def build_ai_diagram_svg(diagram):
                 raw = raw.replace("<svg", '<svg', 1)
             return raw
     return ""
- 
-def render_ai_media(diagram):
+
+def _clean_num(v):
+    f = float(v)
+    return int(f) if abs(f - round(f)) < 1e-9 else round(f, 2)
+
+def _dgm_visual_key(dgm):
+    try:
+        d = json.loads(json.dumps(dgm))
+    except Exception:
+        return str(dgm)
+    if isinstance(d, dict) and str(d.get("type", "")).strip().lower() == "number_line":
+        for p in d.get("points") or []:
+            if isinstance(p, dict):
+                p.pop("label", None)
+    return json.dumps(d, sort_keys=True, ensure_ascii=False)
+
+def _dgm_key(dgm):
+    return _dgm_visual_key(dgm)
+
+def vary_diagram(diagram, variant_no):
+    d = dict(diagram)
+    dtype = str(d.get("type", "")).strip().lower()
+
+    if dtype == "number_line":
+        shift = float(variant_no)
+        if d.get("min") is not None:
+            d["min"] = _clean_num(float(d["min"]) + shift)
+        if d.get("max") is not None:
+            d["max"] = _clean_num(float(d["max"]) + shift)
+        if d.get("ticks"):
+            d["ticks"] = [_clean_num(float(t) + shift) for t in d["ticks"]]
+        if d.get("points"):
+            d["points"] = [{**p, "x": _clean_num(float(p.get("x", 0)) + shift)} for p in d["points"]]
+        if d.get("intervals"):
+            d["intervals"] = [{
+                **iv,
+                "from": _clean_num(float(iv["from"]) + shift) if iv.get("from") is not None else None,
+                "to": _clean_num(float(iv["to"]) + shift) if iv.get("to") is not None else None,
+            } for iv in d["intervals"]]
+        return d
+
+    if dtype in ("plot", "line_chart"):
+        if d.get("points"):
+            d["points"] = [[_clean_num(float(x) + variant_no * 0.5), _clean_num(float(y) + variant_no)] for x, y in d["points"]]
+        if d.get("x_min") is not None:
+            d["x_min"] = _clean_num(float(d["x_min"]) + variant_no * 0.5)
+        if d.get("x_max") is not None:
+            d["x_max"] = _clean_num(float(d["x_max"]) + variant_no)
+        if d.get("curve") == "parabola":
+            d["b"] = _clean_num(float(d.get("b", 0)) + variant_no)
+            d["c"] = _clean_num(float(d.get("c", 0)) + variant_no * 2)
+        return d
+
+    if dtype == "grid_polygon":
+        if d.get("vertices"):
+            d["vertices"] = [[_clean_num(float(x) + variant_no), _clean_num(float(y) + variant_no)] for x, y in d["vertices"]]
+        return d
+
+    if dtype == "grid_graph":
+        if d.get("curve") == "parabola":
+            d["b"] = _clean_num(float(d.get("b", 0)) + variant_no)
+            d["c"] = _clean_num(float(d.get("c", 0)) + variant_no * 2)
+        else:
+            d["points"] = [[_clean_num(float(x) + variant_no * 0.5), _clean_num(float(y) + variant_no * 0.5)] for x, y in (d.get("points") or [[0, 0], [1, 1]])]
+        return d
+
+    if dtype == "circle_geo":
+        for p in d.get("points") or []:
+            if isinstance(p, dict) and not p.get("center"):
+                p["angle"] = _clean_num(float(p.get("angle", 0)) + variant_no * 17)
+        return d
+
+    if dtype == "circle_triangle":
+        d["labels"] = list((d.get("labels") or ["A", "B", "C"]))[::-1]
+        return d
+
+    if dtype == "circle_in_trapezoid":
+        d["base_bottom"] = _clean_num(float(d.get("base_bottom", 240)) + variant_no * 10)
+        d["base_top"] = _clean_num(float(d.get("base_top", 140)) + variant_no * 5)
+        return d
+
+    if dtype == "pie_chart":
+        shares = [max(5, float(x) + variant_no * (i + 1) % 7) for i, x in enumerate(d.get("percents") or [25, 25, 25, 25])]
+        d["percents"] = [_clean_num(x) for x in shares]
+        return d
+
+    if dtype == "bar_chart":
+        d["values"] = [_clean_num(v + variant_no * (i % 3)) for i, v in enumerate(d.get("values") or [5])]
+        return d
+
+    if dtype == "circle_polygon":
+        d["rotation"] = _clean_num(float(d.get("rotation", 0)) + variant_no * 15)
+        return d
+
+    if dtype in ("tire_mark", "tire_diagram"):
+        widths = [175, 185, 195, 205, 215, 225]
+        profiles = [45, 50, 55, 60, 65, 70, 75]
+        diams = [14, 15, 16, 17, 18]
+        wv = widths[(variant_no + 2) % len(widths)]
+        pv = profiles[(variant_no * 3) % len(profiles)]
+        dv = diams[(variant_no * 2) % len(diams)]
+        d["marking"] = f"{wv}/{pv}R{dv}"
+        return d
+
+    d["_v"] = int(variant_no)
+    return d
+
+def fix_duplicate_option_diagrams(candidate):
+    diags = candidate.get("option_diagrams") or []
+    if len(diags) < 2:
+        return
+    if is_matching_task(candidate):
+        return
+
+    for d in diags:
+        if isinstance(d, dict) and str(d.get("type", "")).strip().lower() == "number_line":
+            for p in d.get("points") or []:
+                if isinstance(p, dict):
+                    p.pop("label", None)
+
+    if len({_dgm_key(d) for d in diags}) == len(diags):
+        return
+
+    print("[AI] fix_duplicate_option_diagrams: нашла похожие варианты, развожу их")
+
+    ans_digits = re.sub(r"\D", "", str(candidate.get("answer_key", "")))
+    keep = 0
+    if ans_digits and len(set(ans_digits)) == 1:
+        keep = int(ans_digits[0])
+        if not (1 <= keep <= len(diags)):
+            keep = 0
+
+    fixed = []
+    for i, dgm in enumerate(diags):
+        if i == keep - 1:
+            fixed.append(dgm)
+            continue
+        dgm2 = dgm
+        v = 0
+        while _dgm_key(dgm2) in {_dgm_key(f) for f in fixed}:
+            v += 1
+            dgm2 = vary_diagram(dgm, v)
+            if v > 10:
+                break
+        fixed.append(dgm2)
+    candidate["option_diagrams"] = fixed
+
+def render_ai_media(ai_task):
     box = document.querySelector("#ai-task-media")
     if box is None:
         return
     box.innerHTML = ""
-    box.classList.remove("media-single")
+    box.classList.remove("media-single", "media-grid")
     box.classList.add("hidden")
-    try:
-        svg_str = build_ai_diagram_svg(diagram)
-    except Exception:
-        svg_str = ""
-    if not svg_str:
-        return
-    fig = document.createElement("figure")
-    fig.classList.add("task-figure")
-    img = document.createElement("img")
-    img.src = "data:image/svg+xml;charset=utf-8," + quote(svg_str)
-    img.alt = "Чертёж к заданию от ИИ"
-    img.classList.add("zoomable-img")
-    fig.appendChild(img)
- 
-    zoom_btn = document.createElement("button")
-    zoom_btn.type = "button"
-    zoom_btn.classList.add("btn-img-zoom")
-    zoom_btn.setAttribute("title", "Увеличить чертёж")
-    zoom_btn.innerText = "🔍"
-    fig.appendChild(zoom_btn)
- 
-    box.appendChild(fig)
-    box.classList.add("media-single")
-    box.classList.remove("hidden")
+
+    def _make_fig(diagram):
+        try:
+            svg_str = build_ai_diagram_svg(diagram)
+        except Exception as e:
+            print("[AI] Ошибка чертежа:", diagram, "->", e)
+            svg_str = ""
+        if not svg_str:
+            print("[AI] Пустой чертёж (неизвестный или пустой тип):", diagram)
+            return None
+        if "xmlns=" not in svg_str[:200]:
+            svg_str = svg_str.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"', 1)
+        if "NaN" in svg_str:
+            return None
+        fig = document.createElement("figure")
+
+        fig.classList.add("task-figure")
+        img = document.createElement("img")
+        img.src = "data:image/svg+xml;charset=utf-8," + quote(svg_str)
+        img.alt = "Чертёж к заданию от ИИ"
+        img.classList.add("zoomable-img")
+        fig.appendChild(img)
+        zoom_btn = document.createElement("button")
+        zoom_btn.type = "button"
+        zoom_btn.classList.add("btn-img-zoom")
+        zoom_btn.setAttribute("title", "Увеличить чертёж")
+        zoom_btn.innerText = "🔍"
+        fig.appendChild(zoom_btn)
+        return fig
+
+    diagrams = ai_task.get("diagrams")
+    if diagrams is None and ai_task.get("diagram"):
+        diagrams = [ai_task["diagram"]]
+    option_diagrams = ai_task.get("option_diagrams") or []
+
+    if diagrams:
+        hint = document.createElement("p")
+        hint.classList.add("img-options-hint")
+        hint.innerText = "Картинка/и к заданию (клик — увеличить):"
+        box.appendChild(hint)
+        box.classList.add("media-single" if len(diagrams) == 1 else "media-grid")
+        for diagram in diagrams:
+            fig = _make_fig(diagram)
+            if fig is not None:
+                box.appendChild(fig)
+        box.classList.remove("hidden")
+
+    if option_diagrams:
+        matching = is_matching_task(ai_task)
+        mode = "sequence" if matching else "single"
+        labels = detect_option_labels(ai_task, len(option_diagrams))
+
+        hint = document.createElement("p")
+        hint.classList.add("img-options-hint")
+        if matching:
+            hint.innerText = "Графики / варианты (клик — увеличить; введите последовательность цифр в поле ответа):"
+        else:
+            hint.innerText = "Варианты ответа (клик — увеличить; номер впишите в поле ответа):"
+        box.appendChild(hint)
+
+        grid = document.createElement("div")
+        grid.classList.add("img-options-grid")
+        for idx, diagram in enumerate(option_diagrams):
+            fig = _make_fig(diagram)
+            if fig is None:
+                continue
+            card = document.createElement("div")
+            card.classList.add("img-option-card")
+            card.setAttribute("data-option", labels[idx])
+            card.setAttribute("data-mode", mode)
+            badge = document.createElement("span")
+            badge.classList.add("img-option-badge")
+            badge.innerText = f"{labels[idx]})"
+            card.appendChild(badge)
+            card.appendChild(fig)
+            grid.appendChild(card)
+        box.appendChild(grid)
+        box.classList.remove("hidden")
+
 
 async def generate_similar_task(source_entry):
   prev_statement = str((state.get("ai_task") or {}).get("statement", ""))
@@ -1657,29 +2530,128 @@ async def generate_similar_task(source_entry):
   has_source_images = bool(source_task.get("images") or source_task.get("image_options"))
   diagram_rule = ""
   if has_source_images:
-        diagram_rule = (
-        "В исходной задаче есть рисунок/чертёж, поэтому ОБЯЗАТЕЛЬНО добавь в JSON поле diagram "
-        "для чертежа новой задачи (условие и ответ должны точно соответствовать этому чертежу!). "
-        "Выбери наиболее подходящий формат поля diagram: "
-        "1) числовая прямая: {\"type\":\"number_line\",\"min\":-5,\"max\":5,\"ticks\":[-2,0,1,3],\"points\":[{\"x\":-1,\"label\":\"a\",\"hollow\":false}],\"intervals\":[{\"from\":-1,\"to\":3}]} "
-        "2) фигура на клетках: {\"type\":\"grid_polygon\",\"cols\":8,\"rows\":6,\"vertices\":[[1,1],[6,1],[4,5]]} "
-        "3) график: {\"type\":\"plot\",\"x_min\":0,\"x_max\":6,\"y_min\":0,\"y_max\":12,\"x_label\":\"t, с\",\"y_label\":\"v, м/с\",\"points\":[[0,0],[2,6],[5,6]]} "
-        "4) треугольник: {\"type\":\"triangle\",\"right_angle\":true,\"vertices\":[\"C\",\"B\",\"A\"],\"sides\":{\"bottom\":\"8\",\"left\":\"6\",\"right\":\"?\"}} "
-        "5) если ни один шаблон не подходит: {\"type\":\"svg\",\"svg\":\"<svg viewBox='0 0 360 220'>...</svg>\"} (простой чёткий чертёж без двойных кавычек внутри). "
-        )
-  for attempt in range(3):
+      cond_imgs, opt_imgs = extract_task_media(source_task)
+      n_cond = len(cond_imgs)
+      n_opt = len(opt_imgs)
+      base_rule = (
+          "Формат каждого чертежа выбери из списка (тип подбирай по смыслу задачи): "
+          "1) числовая прямая: {\"type\":\"number_line\",\"min\":-5,\"max\":5,\"ticks\":[-2,0,1,3],\"points\":[{\"x\":-1,\"hollow\":false}],\"intervals\":[{\"from\":-1,\"to\":3}]} "
+          "2) фигура на клетках (любой четырёхугольник, многоугольник): {\"type\":\"grid_polygon\",\"cols\":8,\"rows\":6,\"vertices\":[[1,1],[6,1],[4,5]]} "
+          "3) график прямой: {\"type\":\"grid_graph\",\"x_min\":-5,\"x_max\":5,\"y_min\":-5,\"y_max\":5,\"points\":[[-4,-2],[4,2]]} "
+          "   график параболы: {\"type\":\"grid_graph\",\"curve\":\"parabola\",\"a\":1,\"b\":-2,\"c\":-3,\"x_min\":-5,\"x_max\":5,\"y_min\":-5,\"y_max\":5} "
+          "4) треугольник: {\"type\":\"triangle\",\"vertices\":[\"A\",\"C\",\"B\"],\"inner_points\":[{\"name\":\"M\",\"side\":\"A-C\",\"t\":0.5}],\"segments\":[[\"B\",\"M\"]],\"tick_sides\":[\"A-M\",\"M-C\"],\"angle_marks\":[{\"at\":\"A\",\"rays\":[\"B\",\"M\"]}],\"right_angle\":false} — "
+          "inner_points (t — доля от первой вершины стороны), segments, tick_sides и angle_marks добавляй ТОЛЬКО если они нужны по условию (медиана, биссектриса, середина, равные углы); right_angle=true — если в условии прямой угол. "
+          "НИКОГДА не добавляй поле sides и любые числовые значения на чертеже: все длины и величины пиши только словами и числами в тексте условия! "
+          "5) окружность с точками, хордами, радиусами, касательными и углами: {\"type\":\"circle_geo\",\"points\":[{\"name\":\"O\",\"center\":true},{\"name\":\"A\",\"angle\":35},{\"name\":\"B\",\"angle\":145},{\"name\":\"C\",\"angle\":260}],\"segments\":[[\"O\",\"A\"],[\"A\",\"B\"]],\"tangents\":[{\"at\":\"C\"}],\"angle_marks\":[{\"at\":\"O\",\"rays\":[\"A\",\"B\"]}]} — angle у точки на окружности в градусах, tangents рисует касательную в точке, angle_marks — дуга угла между лучами из вершины "
+          "6) окружность и квадрат: вписанная в квадрат (круг ВНУТРИ квадрата) — {\"type\":\"circle_in_square\"}; описанная около квадрата (квадрат ВНУТРИ круга) — {\"type\":\"circle_around_square\"} "
+          "7) окружность, вписанная в трапецию: {\"type\":\"circle_in_trapezoid\",\"base_bottom\":240,\"base_top\":140,\"labels\":[\"A\",\"B\",\"C\",\"D\"]} "
+          "8) окружность вокруг треугольника: описанная — {\"type\":\"circle_triangle\",\"mode\":\"circumscribed\",\"labels\":[\"A\",\"B\",\"C\"]}, вписанная — {\"type\":\"circle_triangle\",\"mode\":\"inscribed\",\"labels\":[\"A\",\"B\",\"C\"]} "
+          "9) круговая диаграмма или сектор круга: {\"type\":\"pie_chart\",\"percents\":[30,25,20,25],\"labels\":[\"Молоко\",\"Хлеб\",\"Сыр\",\"Фрукты\"]} "
+          "10) столбчатая диаграмма: {\"type\":\"bar_chart\",\"labels\":[\"2018\",\"2019\",\"2020\"],\"values\":[12,18,9],\"y_label\":\"чел.\"} "
+          "11) ломаная линия на осях (температура, полигон): {\"type\":\"plot\",\"x_min\":0,\"x_max\":12,\"y_min\":0,\"y_max\":40,\"x_step\":1,\"y_step\":5,\"x_label\":\"t, ч\",\"y_label\":\"°C\",\"points\":[[0,20],[1,16],[3,22],[5,28],[7,25],[9,30],[12,24]]} "
+          "12) круги Эйлера: {\"type\":\"venn\",\"labels\":[\"А\",\"Б\"],\"a\":12,\"b\":7,\"both\":5,\"out\":10} "
+          "13) пересекающиеся прямые: {\"type\":\"angle_lines\",\"mode\":\"cross\",\"labels\":[\"A\",\"B\",\"C\",\"D\",\"O\"]} или параллельные прямые и секущая: {\"type\":\"angle_lines\",\"mode\":\"parallel\",\"labels\":[\"a\",\"b\"],\"angle_texts\":[{\"x\":60,\"y\":60,\"text\":\"110°\"}]} "
+          "14) цилиндр: {\"type\":\"cylinder\",\"r_label\":\"5\",\"h_label\":\"12\"} "
+          "15) конус: {\"type\":\"cone\",\"r_label\":\"6\",\"h_label\":\"10\"} "
+          "16) план помещений на сетке (придумай СВОЮ раскладку: другое число комнат, размеры и позиции — не копируй координаты примера): {\"type\":\"floor_plan\",\"cols\":22,\"rows\":15,\"rooms\":[{\"x1\":2,\"y1\":2,\"x2\":9,\"y2\":8,\"label\":\"1\"},{\"x1\":10,\"y1\":2,\"x2\":13,\"y2\":6,\"label\":\"2\"},{\"x1\":15,\"y1\":2,\"x2\":20,\"y2\":9,\"label\":\"3\"},{\"x1\":3,\"y1\":10,\"x2\":17,\"y2\":13,\"label\":\"4\"}]} "
+          "17) лист с формами А1–А5 (вырезание из листа): {\"type\":\"sheet_cut\"} "
+          "18) шина с маркировкой на боковине: {\"type\":\"tire_mark\",\"marking\":\"195/65R15\"} — маркировку возьми случайную: ширина 165–225, профиль 45–75, диаметр 13–20 "
+          "19) схема шины с размерами D, d, H, B: {\"type\":\"tire_diagram\",\"marking\":\"185/60R15\"} — числа маркировки тоже случайные "
+          "20) если ни один шаблон не подходит: {\"type\":\"svg\",\"svg\":\"<svg viewBox='0 0 360 220'>...</svg>\"} (простой чёткий чертёж без двойных кавычек внутри). "
+      )
+
+      if n_cond and n_opt:
+          diagram_rule = (
+              f"В исходной задаче есть {n_cond} рисунк(ов) к условию и {n_opt} вариантов-картинок. "
+              f"Поэтому добавь в JSON ОБА поля: \"diagrams\" — список ровно из {n_cond} чертежей к условию "
+              f"(по одному на каждый рисунок, содержание аналогичное исходному) и \"option_diagrams\" — "
+              f"список ровно из {n_opt} чертежей-вариантов (графиков/фигур, по одному на каждый вариант исходной задачи). "
+              "Условие и ответ должны точно соответствовать чертежам! "
+              "Поле diagrams ОБЯЗАТЕЛЬНО как список ровно из " + str(n_cond) + " словарей — без него задача считается испорченной! "
+              + base_rule
+          )
+      elif n_cond:
+          diagram_rule = (
+              f"В исходной задаче ровно {n_cond} рисунк(ов) к условию, поэтому добавь в JSON поле "
+              f"\"diagrams\" — список ровно из {n_cond} чертежей (по одному на каждый рисунок, содержание аналогичное исходному). "
+              "Условие и ответ должны точно соответствовать чертежам! "
+              + base_rule
+          )
+      else:
+          diagram_rule = (
+              f"В исходной задаче {n_opt} вариантов-картинок, поэтому добавь в JSON поле "
+              f"\"option_diagrams\" — список ровно из {n_opt} чертежей-вариантов (графиков/фигур, по одному на каждый вариант). "
+              "Условие и ответ должны точно соответствовать чертежам! "
+              + base_rule
+          )
+      diagram_rule += (
+          "ВАЖНО про выбор типа чертежа: он обязан соответствовать сюжету задачи. "
+          "Про листы бумаги А0/А1 — только sheet_cut; про квартиру или план помещений — floor_plan; "
+          "про шину или колесо — tire_mark (маркировка) или tire_diagram (схема с D, d, H, B); "
+          "про графики функций — grid_graph (прямая задай points, параболу curve:parabola); "
+          "про неравенства и координатную прямую — number_line; "
+          "про площадь фигуры на клетчатой сетке — grid_polygon; "
+          "про окружность вокруг или внутри КВАДРАТА (вписанная или описанная) — только circle_in_square, а не circle_triangle; "
+          "про окружность вокруг или внутри ТРЕУГОЛЬНИКА — circle_triangle; "
+          "про окружность с точками, углами, касательными — circle_geo; "
+          "про таблицы и статистику — bar_chart, pie_chart, plot. "
+          "Ни в коем случае не рисуй числовую прямую для текстовой задачи про листы, квартиры, шины или масштаб! "
+          "Не копируй примеры чертежей из этой инструкции — придумывай СВОИ координаты, размеры, числа и подписи! "
+          "Если рисуешь floor_plan, statement ОБЯЗАН содержать строку-расшифровку номеров комнат в формате: "
+          "1 — прихожая, 2 — санузел, 3 — кухня, 4 — гостиная. "
+          "Без этой строки задача считается испорченной. "
+          "И на плане обозначай комнаты именно этими номерами. "
+
+
+      )
+      diagram_rule += (
+          "ВАЖНО про чертежи: подписи точек (поле label) в number_line ставь ТОЛЬКО если в условии точки названы буквами. "
+          "Стороны (sides) и знак «?» у треугольника рисуй ТОЛЬКО если в условии есть длины сторон; "
+          "если задача про углы и длины сторон не даны — не добавляй поле sides вообще. "
+          "Поле right_angle ставь только при прямом угле. "
+          "Если биссектриса или медиана выходит из вершины X — точка лежит на ПРОТИВОПОЛОЖНОЙ стороне, "
+          "а отрезок идёт ИЗ вершины X к этой точке. Пример: биссектриса AM из вершины A — "
+          "inner_points имя M на стороне B-C, segments [[A, M]]. "
+          "Медиана, биссектриса и середина стороны — это точка В СЕРЕДИНЕ стороны: t = 0.5. "
+          "Все длины и расстояния в задаче — ПОЛОЖИТЕЛЬНЫЕ числа, отрицательная длина это ошибка. "
+          "Каждый вариант-картинка в option_diagrams ОБЯЗАН быть заполненным словарём: "
+          "в number_line обязательно есть intervals или points — пустых чертежей не оставляй. "
+          "Все варианты-картинки ОБЯЗАНЫ различаться: разные интервалы, у одного-двух вариантов точки закрашены, "
+          "у остальных пустые (hollow:true). "
+          "Систему неравенств пиши построчно: первая строка 2x - 1 > 19, вторая x - 2 <= 1. "
+          "Скобки [ ] и { } и точки .. в условии не используй вообще — система это просто несколько строк одна под другой. "
+          "Символы сравнения пиши только как <, >, <=, >= — без \\left, \\right, \\le, \\leq и без знаков доллара. "
+      )
+      if n_opt:
+          diagram_rule += (
+              "Поле option_diagrams ОБЯЗАТЕЛЬНО: верни его как СПИСОК ровно из " + str(n_opt) + " словарей-чертежей. "
+              "В statement НЕ перечисляй варианты ответов строками 1) 2) 3) 4) — они и так нарисованы картинками. "
+          )
+
+  last_error_text = ""
+  for attempt in range(5 if has_source_images else 3):
       variation = random.randint(1, 100000)
       print(f"[AI] Попытка {attempt + 1}, вариация {variation}, в истории {len(history)} задач")
+
+      rnd_a = random.randint(2, 47)
+      rnd_b = random.randint(1, 15)
+      rnd_hint = (
+          f"Числа в задаче возьми СЛУЧАЙНО и обязательно другие, чем в примере: "
+          f"хотя бы одно число из диапазона от {rnd_a} до {rnd_a + 4} и хотя бы одно из диапазона от {rnd_b} до {rnd_b + 5}. "
+          "Длины, углы и расстояния в задаче — всегда ПОЛОЖИТЕЛЬНЫЕ числа, отрицательный угол или длина это ошибка! "
+      )
 
       matching_rule = get_matching_prompt_rule(source_task)
       prompt = (
           f"Ты опытный преподаватель ОГЭ. Вариация №{variation}. "
           "Составь ОДНУ новую задачу того же типа, предмета и уровня сложности, что и «ПРИМЕР ЗАДАЧИ», "
           "но с другими числами или сюжетом. Обязательно перепроверь расчёты. "
+          + rnd_hint
           + (
               "Не повторяй эти предыдущие условия:\n" + history_text
               if history_text else ""
           )
+          + (f"ВАЖНО: в прошлой попытке ты ошиблась: «{last_error_text}». Исправь эту ошибку! " if last_error_text else "")
           + diagram_rule
           + matching_rule
           + "Верни ТОЛЬКО валидный JSON без лишнего текста с полями: "
@@ -1695,23 +2667,87 @@ async def generate_similar_task(source_entry):
               AI_PROXY_URL,
               method="POST",
               headers={"Content-Type": "application/json"},
-              body=json.dumps({"prompt": prompt, "question": sample_task, "max_tokens": 1200 if has_source_images else 600}, ensure_ascii=False),
+              body=json.dumps({"prompt": prompt, "question": sample_task, "max_tokens": 1800 if has_source_images else 600}, ensure_ascii=False),
           )
           data = await resp.json()
 
           if not data.get("ok"):
               raise RuntimeError(data.get("error") or "Неизвестная ошибка прокси")
 
-          candidate = parse_ai_reply(data["reply"])
+          try:
+              candidate = parse_ai_reply(data["reply"])
+          except Exception as pe:
+              print("[AI] Сырой ответ модели (первые 500 симв.):", str(data.get("reply", ""))[:500])
+              raise pe
+
+          print("[AI] Поля задачи:", sorted(candidate.keys()))
           if "statement" not in candidate or "answer_key" not in candidate:
               raise ValueError("В ответе ИИ не хватает полей statement или answer_key")
-          if not str(candidate.get("statement", "")).strip():
+
+          candidate["statement"] = strip_latex(str(candidate.get("statement", "")))
+          if candidate.get("explanation"):
+              candidate["explanation"] = strip_latex(str(candidate["explanation"]))
+          if not candidate["statement"].strip():
               raise ValueError("ИИ вернул пустое условие задачи")
           if not str(candidate.get("answer_key", "")).strip():
               raise ValueError("ИИ вернул пустой ответ")
 
+          fix_duplicate_option_diagrams(candidate)
+
+          raw_diags = candidate.get("diagrams")
+          if isinstance(raw_diags, dict):
+              candidate["diagrams"] = [raw_diags]
+          raw_opts = candidate.get("option_diagrams")
+          if isinstance(raw_opts, dict):
+              candidate["option_diagrams"] = [raw_opts]
+          for dchk in (candidate.get("diagrams") or []) + (candidate.get("option_diagrams") or []):
+              if not isinstance(dchk, dict):
+                  continue
+              if build_ai_diagram_svg(dchk):
+                  continue
+              if "intervals" in dchk or ("points" in dchk and not isinstance(dchk.get("points"), (list, tuple)) is False and "x" in str(dchk.get("points", ""))):
+                  dchk["type"] = "number_line"
+              elif "percents" in dchk:
+                  dchk["type"] = "pie_chart"
+              elif "values" in dchk:
+                  dchk["type"] = "bar_chart"
+              elif "rooms" in dchk:
+                  dchk["type"] = "floor_plan"
+              elif dchk.get("curve") == "parabola" or ("a" in dchk and "b" in dchk and "c" in dchk):
+                  dchk["type"] = "grid_graph"
+              elif "vertices" in dchk:
+                  dchk["type"] = "grid_polygon"
+              else:
+                  raise ValueError(f"ИИ прислал чертёж неизвестного типа: {dchk.get('type', '?')} — пробую ещё раз")
+
+
+
+          if has_source_images:
+              cond_imgs0, opt_imgs0 = extract_task_media(source_task)
+              if len(opt_imgs0) and not (candidate.get("option_diagrams") or []) and not cond_imgs0:
+                  alt = candidate.get("diagrams") or []
+                  if len(alt) == len(opt_imgs0):
+                      candidate["option_diagrams"] = alt
+                      candidate.pop("diagrams", None)
+
+          if any(isinstance(d, dict) and str(d.get("type", "")).strip().lower() == "floor_plan" for d in (candidate.get("diagrams") or []) + (candidate.get("option_diagrams") or [])):
+              if not re.search(r"\d\s*[-—–]\s*[А-Яа-яЁё]", candidate["statement"]):
+                  raise ValueError("На плане есть комнаты-номера, а в условии нет расшифровки (1 — прихожая и т.п.) — пробую ещё раз")
+
+          if has_source_images:
+              cond_imgs, opt_imgs = extract_task_media(source_task)
+              if len(opt_imgs) and len(candidate.get("option_diagrams") or []) != len(opt_imgs):
+                  raise ValueError(f"ИИ нарисовал {len(candidate.get('option_diagrams') or [])} вариантов вместо {len(opt_imgs)} — пробую ещё раз")
+              if len(cond_imgs):
+                  diags = candidate.get("diagrams")
+                  if not diags and candidate.get("diagram"):
+                      diags = [candidate["diagram"]]
+                      candidate["diagrams"] = diags
+                  if not diags or len(diags) != len(cond_imgs):
+                      raise ValueError(f"ИИ нарисовал {len(diags or [])} картинок к условию вместо {len(cond_imgs)} — пробую ещё раз")
+
           if any(
-              normalize_answer(str(candidate["statement"])) == normalize_answer(h)
+              normalize_answer(candidate["statement"]) == normalize_answer(h)
               for h in history
           ):
               last_exc = RuntimeError("Модель повторила прошлую задачу — пробую ещё раз")
@@ -1719,9 +2755,13 @@ async def generate_similar_task(source_entry):
 
           ai_task = candidate
           break
+
       except Exception as e:
+          print("[AI] Попытка не удалась:", e)
           last_exc = e
+          last_error_text = str(e)
           continue
+
 
   if ai_task is None:
       status_el.innerText = f"Не удалось сгенерировать задачу: {last_exc}"
@@ -1732,8 +2772,12 @@ async def generate_similar_task(source_entry):
 
   state["ai_task"] = ai_task
 
-  render_task_statement(document.querySelector("#ai-task-statement"), str(ai_task["statement"]))
-  render_ai_media(ai_task.get("diagram"))
+  render_task_statement(
+      document.querySelector("#ai-task-statement"),
+      str(ai_task["statement"]),
+      has_option_images=bool(ai_task.get("option_diagrams")),
+  )
+  render_ai_media(ai_task)
   document.querySelector("#ai-answer-input").value = ""
 
   res_el = document.querySelector("#ai-check-result")
@@ -1843,9 +2887,33 @@ document.querySelector("#btn-ai-another").addEventListener("click", p_ai_another
 document.querySelector("#btn-ai-close").addEventListener("click", p_ai_close)
 window.addEventListener("storage", p_storage_sync)
 
+def on_ai_image_option_click(event):
+    card = event.target.closest(".img-option-card")
+    if not card:
+        return
+    if event.target.closest(".btn-img-zoom"):
+        img = card.querySelector("img")
+        if img and hasattr(window, "openLightbox"):
+            window.openLightbox(img.src)
+        return
+    mode = card.getAttribute("data-mode")
+    if mode != "single":
+        return
+    answer_input = document.querySelector("#ai-answer-input")
+    if answer_input is None or answer_input.disabled:
+        return
+    label = card.getAttribute("data-option")
+    answer_input.value = label
+    for el in document.querySelectorAll("#ai-task-media .img-option-card"):
+        el.classList.remove("selected")
+    card.classList.add("selected")
+
+p_ai_opt_click = create_proxy(on_ai_image_option_click)
+
 ai_media = document.querySelector("#ai-task-media")
 if ai_media is not None:
     ai_media.addEventListener("click", p_media_click)
+    ai_media.addEventListener("click", p_ai_opt_click)
 
 params = URLSearchParams.new(window.location.search)
 if params.get("mode") == "ai":
