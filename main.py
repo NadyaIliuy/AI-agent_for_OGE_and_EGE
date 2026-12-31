@@ -1529,6 +1529,18 @@ def _dgm_num(v, default=None):
     except Exception:
         return default
 
+def _right_mark_svg(v, p1, p2, s=14):
+    def _u(a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        ln = math.hypot(dx, dy) or 1
+        return dx / ln, dy / ln
+    u1 = _u(v, p1)
+    u2 = _u(v, p2)
+    q1 = (v[0] + u1[0] * s, v[1] + u1[1] * s)
+    q3 = (v[0] + u2[0] * s, v[1] + u2[1] * s)
+    q2 = (v[0] + (u1[0] + u2[0]) * s, v[1] + (u1[1] + u2[1]) * s)
+    return f'<polyline points="{q1[0]:.1f},{q1[1]:.1f} {q2[0]:.1f},{q2[1]:.1f} {q3[0]:.1f},{q3[1]:.1f}" fill="none" stroke="#0f172a" stroke-width="1.8"/>'
+
 def build_ai_diagram_svg(diagram):
     if not isinstance(diagram, dict):
         return ""
@@ -1720,8 +1732,16 @@ def build_ai_diagram_svg(diagram):
             f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>',
             f'<polygon points="{A[0]},{A[1]} {B[0]},{B[1]} {C[0]},{C[1]}" fill="rgba(67,115,219,0.08)" stroke="#0f172a" stroke-width="2.5"/>',
         ]
+
+        right_list = []
         if right:
-            parts.append(f'<polyline points="{A[0]},{A[1]-16} {A[0]+16},{A[1]-16} {A[0]+16},{A[1]}" fill="none" stroke="#0f172a" stroke-width="1.8"/>')
+            right_list.append(labels[0])
+        right_list += [str(x).strip() for x in (diagram.get("right_angles") or []) if str(x).strip() in pos]
+        for rn_ in dict.fromkeys(right_list):
+            others = [nm for nm in labels if nm != rn_ and nm in pos]
+            if rn_ in pos and len(others) >= 2:
+                parts.append(_right_mark_svg(pos[rn_], pos[others[0]], pos[others[1]]))
+
         for ip in (diagram.get("inner_points") or []):
             if not isinstance(ip, dict):
                 continue
@@ -2140,21 +2160,25 @@ def build_ai_diagram_svg(diagram):
         w, h = 440, 310
         parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
         parts.append(f'<rect x="10" y="10" width="{w - 20}" height="{h - 20}" fill="none" stroke="#0f172a" stroke-width="3.5"/>')
-        xc = 10 + (w - 20) * float(diagram.get("cut_x", 0.55))
+        xc = 10 + (w - 20) * float(diagram.get("cut_x", 0.53))
+        parts.append(f'<line x1="10" y1="80" x2="100" y2="80" stroke="#64748b" stroke-width="2.5" stroke-dasharray="9 7"/>')
+        parts.append(f'<line x1="10" y1="150" x2="{xc:.0f}" y2="150" stroke="#64748b" stroke-width="2.5" stroke-dasharray="9 7"/>')
+        parts.append(f'<line x1="52" y1="10" x2="52" y2="80" stroke="#64748b" stroke-width="2.5" stroke-dasharray="9 7"/>')
+        parts.append(f'<line x1="100" y1="10" x2="100" y2="150" stroke="#64748b" stroke-width="2.5" stroke-dasharray="9 7"/>')
         parts.append(f'<line x1="{xc:.0f}" y1="10" x2="{xc:.0f}" y2="{h - 10}" stroke="#64748b" stroke-width="2.5" stroke-dasharray="9 7"/>')
-        for yf in (float(diagram.get("cut_y1", 0.27)), float(diagram.get("cut_y2", 0.55))):
-            yy = 10 + (h - 20) * yf
-            parts.append(f'<line x1="10" y1="{yy:.0f}" x2="{xc:.0f}" y2="{yy:.0f}" stroke="#64748b" stroke-width="2.5" stroke-dasharray="9 7"/>')
         for lbl, (tx, ty, ts) in {
-            "A5": (70, 80, 24),
-            "A4": (70, 132, 28),
-            "A3": (215, 132, 30),
-            "A2": (140, 255, 28),
-            "A1": (368, 170, 34),
+            "A5": (76, 52, 24),
+            "A4": (58, 118, 28),
+            "A3": (182, 92, 30),
+            "A2": (148, 262, 28),
+            "A1": (336, 178, 34),
         }.items():
             parts.append(f'<text x="{tx}" y="{ty}" text-anchor="middle" font-family="serif" font-size="{ts}" font-weight="700" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="4">{lbl}</text>')
-        parts.append(f'<ellipse cx="358" cy="160" rx="62" ry="118" fill="none" stroke="#0f172a" stroke-width="2.5"/>')
-        parts.append(f'<ellipse cx="358" cy="160" rx="44" ry="96" fill="none" stroke="#0f172a" stroke-width="2"/>')
+
+        parts.append(f'<text x="140" y="290" text-anchor="middle" font-family="serif" font-size="350" fill="none" stroke="#0f172a" stroke-width="2.5">A</text>')
+        parts.append(f'<text x="{xc:.0f}" y="34" text-anchor="middle" font-family="sans-serif" font-size="26" fill="#0f172a">✂</text>')
+        parts.append(f'<ellipse cx="336" cy="167" rx="60" ry="122" fill="none" stroke="#0f172a" stroke-width="2.5"/>')
+        parts.append(f'<ellipse cx="336" cy="167" rx="42" ry="88" fill="none" stroke="#0f172a" stroke-width="2"/>')
         parts.append("</svg>")
         return "".join(parts)
 
@@ -2241,6 +2265,62 @@ def build_ai_diagram_svg(diagram):
                 fnt = int(min(16, max(9, min(rw / (len(lbl) * 0.62 + 2), rh / 2.4))))
                 parts.append(f'<text x="{(px1 + px2) / 2:.0f}" y="{(py1 + py2) / 2 + fnt * 0.35:.0f}" text-anchor="middle" font-family="sans-serif" font-size="{fnt}" font-weight="700" fill="#0f172a" paint-order="stroke" stroke="#ffffff" stroke-width="4">{_svg_esc(lbl)}</text>')
 
+        parts.append("</svg>")
+        return "".join(parts)
+
+    if dtype == "quadrilateral":
+        kind = str(diagram.get("kind", "parallelogram")).strip().lower()
+        labels = [str(x) for x in (diagram.get("labels") or ["A", "B", "C", "D"])]
+        while len(labels) < 4:
+            labels.append("ABCD"[len(labels)])
+        w, h, pad = 380, 280, 46
+        defaults = {
+            "parallelogram": [(-1.55, -0.65), (0.85, -0.65), (1.55, 0.65), (-0.85, 0.65)],
+            "rectangle": [(-1.3, -0.7), (1.3, -0.7), (1.3, 0.7), (-1.3, 0.7)],
+            "square": [(-0.95, -0.95), (0.95, -0.95), (0.95, 0.95), (-0.95, 0.95)],
+            "rhombus": [(0, 1.25), (1.05, 0), (0, -1.25), (-1.05, 0)],
+            "trapezoid": [(-1.6, -0.7), (1.6, -0.7), (0.75, 0.7), (-0.75, 0.7)],
+        }
+        P = defaults.get(kind)
+        if P is None:
+            P = [(float(x), float(y)) for x, y in (diagram.get("vertices") or defaults["parallelogram"])]
+        xs = [p[0] for p in P]
+        ys = [p[1] for p in P]
+        sc = min((w - 2 * pad) / (max(xs) - min(xs)), (h - 2 * pad) / (max(ys) - min(ys)))
+        pts_px = [(w / 2 + x * sc, h / 2 - y * sc) for x, y in P]
+        parts = [f'<svg viewBox="0 0 {w} {h}" width="{w}" height="{h}"><rect width="100%" height="100%" fill="#ffffff"/>']
+        poly = " ".join(f"{p[0]:.1f},{p[1]:.1f}" for p in pts_px)
+        parts.append(f'<polygon points="{poly}" fill="rgba(67,115,219,0.08)" stroke="#0f172a" stroke-width="2.5"/>')
+        pos = dict(zip(labels, pts_px))
+        right_list = [str(x).strip() for x in (diagram.get("right_angles") or [])]
+        if kind in ("rectangle", "square") and not right_list:
+            right_list = labels[:]
+        for rn_ in right_list:
+            if rn_ not in pos:
+                continue
+            i = labels.index(rn_)
+            n1 = labels[(i - 1) % 4]
+            n2 = labels[(i + 1) % 4]
+            parts.append(_right_mark_svg(pos[rn_], pos[n1], pos[n2]))
+        for seg in (diagram.get("segments") or []):
+            if isinstance(seg, (list, tuple)) and len(seg) == 2:
+                p1, p2 = pos.get(str(seg[0]).strip()), pos.get(str(seg[1]).strip())
+                if p1 and p2:
+                    parts.append(f'<line x1="{p1[0]:.1f}" y1="{p1[1]:.1f}" x2="{p2[0]:.1f}" y2="{p2[1]:.1f}" stroke="#0f172a" stroke-width="2.5"/>')
+        for ts_ in (diagram.get("tick_sides") or []):
+            pair = [s.strip() for s in str(ts_).split("-") if s.strip() in pos]
+            if len(pair) == 2:
+                (x1, y1), (x2, y2) = pos[pair[0]], pos[pair[1]]
+                mx, my = (x1 + x2) / 2, (y1 + y2) / 2
+                ln = math.hypot(x2 - x1, y2 - y1) or 1
+                ux, uy = (x2 - x1) / ln, (y2 - y1) / ln
+                parts.append(f'<line x1="{mx - uy * 7:.1f}" y1="{my + ux * 7:.1f}" x2="{mx + uy * 7:.1f}" y2="{my - ux * 7:.1f}" stroke="#0f172a" stroke-width="2.5"/>')
+
+        for i, lbl in enumerate(labels):
+            px, py = pts_px[i]
+            dx, dy = px - w / 2, py - h / 2
+            ln = math.hypot(dx, dy) or 1
+            parts.append(f'<text x="{px + dx / ln * 20:.1f}" y="{py + dy / ln * 20 + 7:.1f}" text-anchor="middle" font-family="serif" font-size="21" font-style="italic" fill="#0f172a">{_svg_esc(lbl)}</text>')
         parts.append("</svg>")
         return "".join(parts)
 
@@ -2528,7 +2608,19 @@ async def generate_similar_task(source_entry):
   ai_task = None
   last_exc = None
   has_source_images = bool(source_task.get("images") or source_task.get("image_options"))
+  topic_low = str(source_task.get("topic", "")).lower()
+  formula_only = "формул" in topic_low
+  if formula_only:
+      has_source_images = False
   diagram_rule = ""
+  if formula_only:
+      diagram_rule = (
+          "НИКАКИХ картинок к этому заданию: не добавляй поля diagrams и option_diagrams, "
+          "не используй тип svg и не упоминай рисунки в условии. "
+          "Формулу из исходной задачи запиши обычным текстом: со знаками = и *, "
+          "дробь — через косую черту, степень — через ^. Пример записи: E = m*v^2/2. "
+          "Все величины в условии должны быть заданы числами в тексте, без пропусков и многоточий. "
+      )
   if has_source_images:
       cond_imgs, opt_imgs = extract_task_media(source_task)
       n_cond = len(cond_imgs)
@@ -2540,7 +2632,7 @@ async def generate_similar_task(source_entry):
           "3) график прямой: {\"type\":\"grid_graph\",\"x_min\":-5,\"x_max\":5,\"y_min\":-5,\"y_max\":5,\"points\":[[-4,-2],[4,2]]} "
           "   график параболы: {\"type\":\"grid_graph\",\"curve\":\"parabola\",\"a\":1,\"b\":-2,\"c\":-3,\"x_min\":-5,\"x_max\":5,\"y_min\":-5,\"y_max\":5} "
           "4) треугольник: {\"type\":\"triangle\",\"vertices\":[\"A\",\"C\",\"B\"],\"inner_points\":[{\"name\":\"M\",\"side\":\"A-C\",\"t\":0.5}],\"segments\":[[\"B\",\"M\"]],\"tick_sides\":[\"A-M\",\"M-C\"],\"angle_marks\":[{\"at\":\"A\",\"rays\":[\"B\",\"M\"]}],\"right_angle\":false} — "
-          "inner_points (t — доля от первой вершины стороны), segments, tick_sides и angle_marks добавляй ТОЛЬКО если они нужны по условию (медиана, биссектриса, середина, равные углы); right_angle=true — если в условии прямой угол. "
+          "inner_points (t — доля от первой вершины стороны), segments, tick_sides и angle_marks добавляй ТОЛЬКО если они нужны по условию (медиана, биссектриса, середина, равные углы); right_angle=true — прямой угол в вершине A, или right_angles:[\"B\"] — список вершин с прямыми углами (в том числе НЕ в A). "
           "НИКОГДА не добавляй поле sides и любые числовые значения на чертеже: все длины и величины пиши только словами и числами в тексте условия! "
           "5) окружность с точками, хордами, радиусами, касательными и углами: {\"type\":\"circle_geo\",\"points\":[{\"name\":\"O\",\"center\":true},{\"name\":\"A\",\"angle\":35},{\"name\":\"B\",\"angle\":145},{\"name\":\"C\",\"angle\":260}],\"segments\":[[\"O\",\"A\"],[\"A\",\"B\"]],\"tangents\":[{\"at\":\"C\"}],\"angle_marks\":[{\"at\":\"O\",\"rays\":[\"A\",\"B\"]}]} — angle у точки на окружности в градусах, tangents рисует касательную в точке, angle_marks — дуга угла между лучами из вершины "
           "6) окружность и квадрат: вписанная в квадрат (круг ВНУТРИ квадрата) — {\"type\":\"circle_in_square\"}; описанная около квадрата (квадрат ВНУТРИ круга) — {\"type\":\"circle_around_square\"} "
@@ -2585,14 +2677,22 @@ async def generate_similar_task(source_entry):
               + base_rule
           )
       diagram_rule += (
-          "ВАЖНО про выбор типа чертежа: он обязан соответствовать сюжету задачи. "
-          "Про листы бумаги А0/А1 — только sheet_cut; про квартиру или план помещений — floor_plan; "
+          "ВАЖНО про выбор типа чертежа: он обязан соответствовать ТОЛЬКО тексту нового условия, а не названию темы. "
+          "Тема (topic) бывает неточной: например, тема «Треугольники», а в условии ромб, трапеция или параллелограмм — тогда рисуй quadrilateral с нужным kind и НИ В КОЕМ случае не рисуй треугольник. "
+          "И наоборот: тема «Четырёхугольники», а в условии треугольник — рисуй type triangle. "
+          "Сначала перечитай условие, которое ты сама придумала, найди в нём главный геометрический объект и только после этого выбирай тип чертежа. "
+          "Про листы бумаги и форматы А0/А1/А2 — всегда только {\"type\":\"sheet_cut\"}, НИКОГДА не рисуй лист через svg: код сам нарисует стандартную картинку ОГЭ, тебе рисовать её не нужно; "
           "про шину или колесо — tire_mark (маркировка) или tire_diagram (схема с D, d, H, B); "
           "про графики функций — grid_graph (прямая задай points, параболу curve:parabola); "
           "про неравенства и координатную прямую — number_line; "
           "про площадь фигуры на клетчатой сетке — grid_polygon; "
-          "про окружность вокруг или внутри КВАДРАТА (вписанная или описанная) — только circle_in_square, а не circle_triangle; "
+          "про окружность и квадрат: «вписанная В квадрат» или «окружность внутри квадрата» — только circle_in_square (круг ВНУТРИ квадрата); "
+          "«описанная ОКОЛО квадрата» или «квадрат, вписанный в окружность» — только circle_around_square (квадрат ВНУТРИ круга), а не circle_triangle; "
           "про окружность вокруг или внутри ТРЕУГОЛЬНИКА — circle_triangle; "
+          "про четырёхугольники — quadrilateral с kind: parallelogram/rectangle/rhombus/square/trapezoid (labels — вершины по кругу, segments — диагонали; для прямоугольной трапеции укажи right_angles с вершинами прямых углов); "
+          "ГЛАВНОЕ про четырёхугольники: если в задаче объект — ромб, параллелограмм, трапеция или прямоугольник, рисуй ТОЛЬКО {\"type\":\"quadrilateral\",\"kind\":\"...\"} — НИКОГДА не рисуй его как type triangle и не разбивай на два треугольника! "
+          "Ромб — kind:\"rhombus\" с диагоналями segments:[[\"A\",\"C\"],[\"B\",\"D\"]]; параллелограмм — kind:\"parallelogram\", диагональ segments:[[\"A\",\"C\"]]; трапеция — kind:\"trapezoid\"; прямоугольная трапеция — kind:\"trapezoid\" и right_angles:[\"B\",\"C\"]. "
+          "Если две стороны равны (например AB = CD) — добавь tick_sides:[\"A-B\",\"C-D\"]: код нарисует засечки-чёрточки на этих сторонах. "
           "про окружность с точками, углами, касательными — circle_geo; "
           "про таблицы и статистику — bar_chart, pie_chart, plot. "
           "Ни в коем случае не рисуй числовую прямую для текстовой задачи про листы, квартиры, шины или масштаб! "
@@ -2641,12 +2741,49 @@ async def generate_similar_task(source_entry):
           "Длины, углы и расстояния в задаче — всегда ПОЛОЖИТЕЛЬНЫЕ числа, отрицательный угол или длина это ошибка! "
       )
 
+      graph_rule = ""
+      st_src = str(source_task)
+      if re.search(r"[уy]\s*=\s*[−-]?[\d.,]+", st_src):
+          n_f = max(2, len(re.findall(r"(?m)^[А-ДA-D]\)\s*[уy]\s*=", st_src)) or (n_opt if has_source_images else 0) or 3)
+          abs_ks = random.sample([0.2, 0.25, 0.4, 0.5, 0.75, 1.0, 1.5, 2.0], n_f)
+          ks = [k * random.choice([-1, 1]) for k in abs_ks]
+          if all(k > 0 for k in ks):
+              ks[0] = -ks[0]
+          if all(k < 0 for k in ks):
+              ks[0] = -ks[0]
+          bs = [random.randint(-6, 6) for _ in range(n_f)]
+          funcs_txt = "; ".join(
+              f"{'АБВГД'[i]}) y = {str(ks[i]).replace('.', ',')}x {'+' if bs[i] >= 0 else '-'} {abs(bs[i])}"
+              for i in range(n_f)
+          )
+          graph_rule = (
+              f"ГЛАВНОЕ ПРАВИЛО этого задания — функции. Функции из «ПРИМЕРА ЗАДАЧИ» использовать НЕЛЬЗЯ ни в каком виде. "
+              f"В условии размести РОВНО эти {n_f} функций, переписав их БУКВА В БУКВУ — с теми же коэффициентами, знаками и запятыми: {funcs_txt}. "
+              "Любая другая функция (даже с заменённым знаком или другим числом) — задача считается испорченной и будет отброшена. "
+              "Каждую из этих функций нарисуй отдельной прямой в option_diagrams типа grid_graph: "
+              "прямая y = kx + b проходит через точки (0; b) и (2; 2k + b); k > 0 — растёт слева направо, k < 0 — убывает; чем больше |k|, тем круче. "
+              "Наклон каждой прямой обязан совпадать со знаком k её функции. "
+              "answer_key — последовательность цифр без пробелов: перестановка длины " + str(n_f) + " из цифр 1.." + str(n_f) + ", которая верно сопоставляет функции А) Б) В) и картинкам 1) 2) 3). "
+          )
+
+      src_low_txt = str(source_task.get("statement", "")).lower()
+      geo_objs = [w for w in ("ромб", "параллелограмм", "трапец", "прямоугольник", "квадрат", "треугольник", "окружност", "круг") if w in src_low_txt]
+      geo_keep_rule = ""
+      if geo_objs:
+          geo_keep_rule = (
+              f"ЭТО ГЕОМЕТРИЧЕСКАЯ ЗАДАЧА про {', '.join(geo_objs)}: в новой задаче объект, конфигурация и вопрос должны остаться ТЕМИ ЖЕ. "
+              "Не заменяй объект (вместо ромба не пиши треугольник, вместо высоты — медиану и т.п.), не добавляй новые фигуры. "
+              "Меняй ТОЛЬКО числа. Поле topic перепиши дословно из «ПРИМЕРА ЗАДАЧИ». "
+          )
+
       matching_rule = get_matching_prompt_rule(source_task)
       prompt = (
           f"Ты опытный преподаватель ОГЭ. Вариация №{variation}. "
           "Составь ОДНУ новую задачу того же типа, предмета и уровня сложности, что и «ПРИМЕР ЗАДАЧИ», "
-          "но с другими числами или сюжетом. Обязательно перепроверь расчёты. "
+          "но с другими числами; менять сюжет разрешено только в текстовых практических задачах (покупки, движение, тарифы, шины). Обязательно перепроверь расчёты. "
           + rnd_hint
+          + graph_rule
+          + geo_keep_rule
           + (
               "Не повторяй эти предыдущие условия:\n" + history_text
               if history_text else ""
@@ -2684,6 +2821,8 @@ async def generate_similar_task(source_entry):
           if "statement" not in candidate or "answer_key" not in candidate:
               raise ValueError("В ответе ИИ не хватает полей statement или answer_key")
 
+          candidate["topic"] = source_task.get("topic", candidate.get("topic", ""))
+
           candidate["statement"] = strip_latex(str(candidate.get("statement", "")))
           if candidate.get("explanation"):
               candidate["explanation"] = strip_latex(str(candidate["explanation"]))
@@ -2691,8 +2830,31 @@ async def generate_similar_task(source_entry):
               raise ValueError("ИИ вернул пустое условие задачи")
           if not str(candidate.get("answer_key", "")).strip():
               raise ValueError("ИИ вернул пустой ответ")
+          if graph_rule:
+              got_pairs = []
+              for m in re.finditer(r"[А-ДA-D]\)\s*[уy]\s*=\s*([−-]?[\d.,]+)\s*x\s*(?:([+−-])\s*([\d.,]+))?", candidate["statement"]):
+                  k_v = float(m.group(1).replace(",", ".").replace("−", "-"))
+                  b_v = float((m.group(3) or "0").replace(",", ".").replace("−", "-"))
+                  if m.group(2) == "-":
+                      b_v = -b_v
+                  got_pairs.append((round(k_v, 2), round(b_v, 2)))
+              want_pairs = [(round(k, 2), round(b, 2)) for k, b in zip(ks, bs)]
+              if sorted(got_pairs) != sorted(want_pairs):
+                  raise ValueError("ИИ написала не продиктованные функции — задача отброшена, пробую ещё раз")
+              ak_digits = re.sub(r"\D", "", str(candidate.get("answer_key", "")))
+              if sorted(ak_digits) != sorted(str(d) for d in range(1, len(got_pairs) + 1)):
+                  raise ValueError("answer_key не является перестановкой нужной длины — пробую ещё раз")
+          if geo_objs:
+              new_low = candidate["statement"].lower()
+              missing = [w for w in geo_objs if w not in new_low]
+              if missing:
+                  raise ValueError(f"ИИ сменила объект задачи — пропали слова {'/'.join(missing)} — пробую ещё раз")
 
           fix_duplicate_option_diagrams(candidate)
+
+          if formula_only:
+              candidate.pop("diagrams", None)
+              candidate.pop("option_diagrams", None)
 
           raw_diags = candidate.get("diagrams")
           if isinstance(raw_diags, dict):
@@ -2715,12 +2877,81 @@ async def generate_similar_task(source_entry):
                   dchk["type"] = "floor_plan"
               elif dchk.get("curve") == "parabola" or ("a" in dchk and "b" in dchk and "c" in dchk):
                   dchk["type"] = "grid_graph"
+              elif "kind" in dchk:
+                  dchk["type"] = "quadrilateral"
               elif "vertices" in dchk:
                   dchk["type"] = "grid_polygon"
               else:
                   raise ValueError(f"ИИ прислал чертёж неизвестного типа: {dchk.get('type', '?')} — пробую ещё раз")
 
+          st_low = candidate["statement"].lower()
+          if "квадрат" in st_low and "описан" in st_low and "около" in st_low:
+              need_sq_type = "circle_around_square"
+          elif re.search(r"квадрат[^.]{0,30}вписан", st_low):
+              need_sq_type = "circle_around_square"
+          elif re.search(r"вписан[а-я]*\s+в\s+квадрат", st_low):
+              need_sq_type = "circle_in_square"
+          else:
+              need_sq_type = ""
+          if need_sq_type:
+              for dfix in (candidate.get("diagrams") or []) + (candidate.get("option_diagrams") or []):
+                  if isinstance(dfix, dict) and str(dfix.get("type", "")).strip().lower() in ("circle_in_square", "circle_around_square"):
+                      dfix["type"] = need_sq_type
 
+          quad_kind = ""
+          if re.search(r"ромб", st_low):
+              quad_kind = "rhombus"
+          elif re.search(r"параллелограмм", st_low):
+              quad_kind = "parallelogram"
+          elif re.search(r"трапец", st_low):
+              quad_kind = "trapezoid"
+
+          if quad_kind:
+              for dfix in (candidate.get("diagrams") or []) + (candidate.get("option_diagrams") or []):
+                  if not isinstance(dfix, dict):
+                      continue
+                  cur_type = str(dfix.get("type", "")).strip().lower()
+                  if cur_type in ("triangle", "svg", ""):
+                      dfix.clear()
+                      dfix["type"] = "quadrilateral"
+                  if str(dfix.get("type", "")).strip().lower() == "quadrilateral":
+                      dfix["kind"] = dfix.get("kind") or quad_kind
+                  else:
+                      continue
+                  if not dfix.get("labels"):
+                      dfix["labels"] = ["A", "B", "C", "D"]
+                  if quad_kind == "trapezoid":
+                      if re.search(r"прямоугольн", st_low):
+                          dfix["right_angles"] = ["B", "C"]
+                      if re.search(r"(равнобок|равнобедр)", st_low) or re.search(r"боков[а-я]*\s+стороны\s+равн", st_low):
+                          dfix["tick_sides"] = ["A-B", "C-D"]
+                  pair_m = re.search(r"диагонал[а-я]*\s+([А-ДA-D])\s*[-—–]?\s*([А-ДA-D])\b", candidate["statement"])
+                  if pair_m:
+                      tr_map = str.maketrans("АВСД", "ABCD")
+                      dfix["segments"] = [[pair_m.group(1).upper().translate(tr_map), pair_m.group(2).upper().translate(tr_map)]]
+                  elif re.search(r"\b(обе|обеих|обеим|двум|двух)\b|диагоналей|диагоналям", st_low):
+                      dfix["segments"] = [["A", "C"], ["B", "D"]]
+                  elif re.search(r"меньш[а-я]*\s+диагонал", st_low):
+                      dfix["segments"] = [["B", "D"]]
+                  elif re.search(r"диагонал", st_low):
+                      dfix["segments"] = [["A", "C"]]
+                  else:
+                      dfix.pop("segments", None)
+                  if re.search(r"высот", st_low):
+                      if not dfix.get("heights"):
+                          if quad_kind in ("rhombus", "parallelogram"):
+                              dfix["heights"] = [{"from": "D", "side": "A-B", "right": True}]
+                          elif quad_kind == "trapezoid":
+                              dfix["heights"] = [{"from": "C", "side": "A-D", "right": True}]
+                  else:
+                      dfix.pop("heights", None)
+                  print("[AI] quad:", quad_kind, "segments=", dfix.get("segments"), "heights=", dfix.get("heights"))
+
+          if re.search(r"формат[а-я]*\s+(лист|бумаг)|лист[а-я]*\s+формата|А0", st_low) or " лист " in st_low:
+              for dfix in (candidate.get("diagrams") or []) + (candidate.get("option_diagrams") or []):
+                  if isinstance(dfix, dict):
+                      dfix["type"] = "sheet_cut"
+                      dfix.pop("svg", None)
 
           if has_source_images:
               cond_imgs0, opt_imgs0 = extract_task_media(source_task)
